@@ -1,0 +1,218 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>PressCheck Studio · 印前检查与位图矢量化</title>
+  <meta name="description" content="本地运行的印前检查工具：检查出血线、页面框、字体、图片分辨率与色彩模式，并把位图转换为可编辑 SVG。" />
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@400;500;600&family=Noto+Sans+SC:wght@400;500;700&display=swap" rel="stylesheet" />
+  <link rel="stylesheet" href="/static/styles.css" />
+</head>
+<body>
+  <div class="paper-grain" aria-hidden="true"></div>
+
+  <header class="masthead">
+    <a class="brand" href="/" aria-label="PressCheck Studio 首页">
+      <span class="brand-mark">PC</span>
+      <span class="brand-name">PRESS<span class="brand-slash">//</span>CHECK</span>
+      <span class="brand-sub">STUDIO</span>
+    </a>
+    <div class="runtime-badge"><span class="runtime-dot"></span>本地运行 · 文件不上传云端</div>
+  </header>
+
+  <main class="page-shell">
+    <section class="intro">
+      <p class="eyebrow">PRINT PRODUCTION TOOLKIT / 01</p>
+      <h1>把交付前的不确定，<br /><em>拦在印刷之前。</em></h1>
+      <p class="lede">
+        一套面向印前制作的开源检查台：先看出血线、页面框与字体图片，再把需要的位图转成可继续编辑的矢量路径。
+        所有计算在本地完成，结果可复核、可导出、可接进流水线。
+      </p>
+      <div class="rule-line" aria-hidden="true"><span></span><span></span><span></span></div>
+    </section>
+
+    <div class="workspace">
+      <!-- 印前检查 -->
+      <section class="panel panel-preflight" id="preflightPanel" aria-labelledby="preflightTitle">
+        <span class="crop-mark crop-tl" aria-hidden="true"></span>
+        <span class="crop-mark crop-br" aria-hidden="true"></span>
+        <header class="panel-head">
+          <div>
+            <p class="panel-index">A / PREFLIGHT</p>
+            <h2 id="preflightTitle">印前检查</h2>
+          </div>
+          <span class="panel-tag">PDF</span>
+        </header>
+
+        <form id="preflightForm" class="tool-form">
+          <label class="dropzone" id="pdfDrop" for="pdfFile">
+            <input id="pdfFile" name="file" type="file" accept="application/pdf,.pdf" hidden />
+            <span class="dropzone-icon" aria-hidden="true">PDF</span>
+            <span class="dropzone-title">拖入 PDF，或点击选择文件</span>
+            <span class="dropzone-hint" id="pdfFileName">支持多页 PDF · 最大 60MB</span>
+          </label>
+
+          <div class="field-grid">
+            <label class="field">
+              <span>出血要求</span>
+              <span class="input-wrap"><input id="bleedMm" name="bleed_mm" type="number" min="0" max="20" step="0.5" value="3" /><b>mm</b></span>
+            </label>
+            <label class="field">
+              <span>最低图片 DPI</span>
+              <span class="input-wrap"><input id="minDpi" name="min_dpi" type="number" min="72" max="2400" step="1" value="300" /><b>dpi</b></span>
+            </label>
+          </div>
+
+          <button class="primary-btn" id="preflightBtn" type="submit">
+            <span class="btn-label">开始检查</span>
+            <span class="btn-arrow" aria-hidden="true">→</span>
+          </button>
+        </form>
+
+        <div class="status-line" id="preflightStatus" role="status" aria-live="polite">
+          <span class="status-idle">等待文件</span>
+        </div>
+
+        <div class="result-shell" id="preflightResult" hidden>
+          <div class="summary-strip">
+            <div class="score-block">
+              <span class="score-label">READINESS</span>
+              <strong id="scoreValue">—</strong>
+              <span class="score-unit">/100</span>
+            </div>
+            <div class="count-block">
+              <div><b id="errorCount">0</b><span>错误</span></div>
+              <div><b id="warnCount">0</b><span>警告</span></div>
+              <div><b id="infoCount">0</b><span>通过</span></div>
+            </div>
+            <div class="verdict" id="verdict">—</div>
+          </div>
+          <div class="report-meta" id="reportMeta"></div>
+          <div class="check-list" id="checkList"></div>
+        </div>
+      </section>
+
+      <!-- 位图转矢量 -->
+      <section class="panel panel-vector" id="vectorPanel" aria-labelledby="vectorTitle">
+        <span class="crop-mark crop-tl" aria-hidden="true"></span>
+        <span class="crop-mark crop-br" aria-hidden="true"></span>
+        <header class="panel-head">
+          <div>
+            <p class="panel-index">B / VECTORIZE</p>
+            <h2 id="vectorTitle">位图转矢量</h2>
+          </div>
+          <span class="panel-tag">SVG</span>
+        </header>
+
+        <form id="vectorForm" class="tool-form">
+          <label class="dropzone" id="imageDrop" for="imageFile">
+            <input id="imageFile" name="file" type="file" accept="image/png,image/jpeg,image/webp,image/bmp,image/tiff" hidden />
+            <span class="dropzone-icon" aria-hidden="true">IMG</span>
+            <span class="dropzone-title">拖入位图，或点击选择文件</span>
+            <span class="dropzone-hint" id="imageFileName">PNG / JPG / WEBP · 建议用于 Logo、线条稿、扁平插画</span>
+          </label>
+
+          <div class="field-grid field-grid-3">
+            <label class="field">
+              <span>预设</span>
+              <select id="preset" name="preset">
+                <option value="color">彩色</option>
+                <option value="bw">黑白线条</option>
+                <option value="poster">海报化</option>
+                <option value="photo">照片</option>
+              </select>
+            </label>
+            <label class="field">
+              <span>曲线模式</span>
+              <select id="mode" name="mode">
+                <option value="">跟随预设</option>
+                <option value="spline">平滑曲线</option>
+                <option value="polygon">多边形</option>
+                <option value="pixel">像素边缘</option>
+              </select>
+            </label>
+            <label class="field">
+              <span>最大边</span>
+              <span class="input-wrap"><input id="maxSide" name="max_side" type="number" min="64" max="6000" step="64" value="1600" /><b>px</b></span>
+            </label>
+          </div>
+
+          <details class="advanced">
+            <summary>高级参数</summary>
+            <div class="field-grid field-grid-2">
+              <label class="field">
+                <span>杂点过滤</span>
+                <input id="filterSpeckle" name="filter_speckle" type="number" min="0" max="1000" value="4" />
+              </label>
+              <label class="field">
+                <span>颜色精度</span>
+                <input id="colorPrecision" name="color_precision" type="number" min="1" max="8" value="6" />
+              </label>
+              <label class="field">
+                <span>层合并阈值</span>
+                <input id="layerDifference" name="layer_difference" type="number" min="0" max="255" value="16" />
+              </label>
+              <label class="field">
+                <span>拐角阈值</span>
+                <input id="cornerThreshold" name="corner_threshold" type="number" min="0" max="180" value="60" />
+              </label>
+              <label class="field">
+                <span>透明底色</span>
+                <input id="background" name="background" type="color" value="#ffffff" />
+              </label>
+              <label class="field">
+                <span>路径精度</span>
+                <input id="pathPrecision" name="path_precision" type="number" min="0" max="6" value="2" />
+              </label>
+            </div>
+          </details>
+
+          <button class="primary-btn primary-btn-alt" id="vectorBtn" type="submit">
+            <span class="btn-label">生成 SVG</span>
+            <span class="btn-arrow" aria-hidden="true">→</span>
+          </button>
+        </form>
+
+        <div class="status-line" id="vectorStatus" role="status" aria-live="polite">
+          <span class="status-idle">等待位图</span>
+        </div>
+
+        <div class="vector-result" id="vectorResult" hidden>
+          <div class="preview-frame" id="previewFrame">
+            <img id="svgPreview" alt="矢量化结果预览" />
+          </div>
+          <div class="vector-meta" id="vectorMeta"></div>
+          <button class="download-btn" id="downloadBtn" type="button">下载 SVG <span aria-hidden="true">↓</span></button>
+        </div>
+      </section>
+    </div>
+
+    <section class="notes">
+      <div class="note-card">
+        <p class="note-index">01 / 检查边界</p>
+        <h3>这是工程预检，不是认证</h3>
+        <p>报告基于 PDF 对象与内容流做启发式判断。最终仍应以印厂 ICC、RIP 与实物打样为准。</p>
+      </div>
+      <div class="note-card">
+        <p class="note-index">02 / 矢量化边界</p>
+        <h3>适合图形，不适合照片</h3>
+        <p>Logo、图标、线条稿、扁平插画效果最好；连续色调照片建议保留位图并使用高分辨率嵌入。</p>
+      </div>
+      <div class="note-card">
+        <p class="note-index">03 / 开源构成</p>
+        <h3>站在开源工具肩上</h3>
+        <p>检查基于 pikepdf 与 PyMuPDF，矢量化基于 VTracer；设计参考 PDFQA、Potrace、veraPDF 等项目。</p>
+      </div>
+    </section>
+
+    <footer class="footer">
+      <span>PRESSCHECK STUDIO · AGPL-3.0-or-later</span>
+      <span>LOCAL FIRST / PRINT SAFER</span>
+    </footer>
+  </main>
+
+  <script src="/static/app.js"></script>
+</body>
+</html>
