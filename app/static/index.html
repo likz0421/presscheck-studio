@@ -5,7 +5,8 @@
   <meta name="viewport" content="width=device-width, initial-scale=1" />
   <title>印前检查台 · 检查与矢量化</title>
   <meta name="description" content="本地印前检查与位图转矢量工具，支持 500MB 大文件、中文界面、插件一键安装。" />
-  <link rel="stylesheet" href="/static/styles.css" />
+  <meta http-equiv="Cache-Control" content="no-cache, no-store, must-revalidate" />
+  <link rel="stylesheet" href="/static/styles.css?v=051" />
 </head>
 <body>
   <div class="paper-lines" aria-hidden="true"></div>
@@ -135,6 +136,15 @@
     <span>支持大文件 · 插件可装 · 结果可导出</span>
   </footer>
 
-  <script src="/static/app.js"></script>
+  <script>
+    window.addEventListener("error", function (event) {
+      var el = document.getElementById("status");
+      if (el) {
+        el.className = "status error";
+        el.textContent = "页面脚本出错：" + (event.message || "未知错误") + "。请关闭窗口后重新打开。";
+      }
+    });
+  </script>
+  <script src="/static/app.js?v=051"></script>
 </body>
 </html>

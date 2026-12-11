@@ -193,42 +193,64 @@
       " · 出血阈值 " + report.profile.bleed_mm + " 毫米" +
       " · 安全边距 " + report.profile.safe_margin_mm + " 毫米";
 
+    const make = (tag, className, text) => {
+      const element = document.createElement(tag);
+      if (className) element.className = className;
+      if (text) element.textContent = text;
+      return element;
+    };
+
     const list = $("#checkList");
     list.replaceChildren();
-    [...report.checks]
-      .sort((a, b) => statusOrder[statusText[a.status]] - statusOrder[statusText[b.status]])
-      .forEach((check) => {
-        const details = document.createElement("details");
-        details.className = "check-row";
-        const summaryEl = document.createElement("summary");
-        const chip = document.createElement("span");
-        chip.className = "chip " + check.status;
-        chip.textContent = statusText[check.status] || "提示";
-        const title = document.createElement("span");
-        title.className = "check-title";
-        title.textContent = check.title;
-        const page = document.createElement("span");
-        page.className = "check-page";
-        page.textContent = check.page ? "第 " + check.page + " 页" : "全文档";
-        summaryEl.append(chip, title, page);
+    const digital = report.checks.find((item) => item.id === "digital_press");
+    const summaryCard = make("div", "plain-summary");
+    summaryCard.appendChild(make("h3", "", "给印厂的中文结论"));
+    summaryCard.appendChild(
+      make("p", "", digital ? digital.message : "检查已完成，请查看下方结论。")
+    );
+    if (digital && digital.fix) {
+      summaryCard.appendChild(make("p", "fix", "处理建议：" + digital.fix));
+    }
+    list.appendChild(summaryCard);
 
-        const body = document.createElement("div");
-        body.className = "check-body";
-        const message = document.createElement("p");
-        message.textContent = check.message;
-        body.appendChild(message);
-        if (check.fix) {
-          const fix = document.createElement("p");
-          fix.className = "fix";
-          fix.textContent = "建议：" + check.fix;
-          body.appendChild(fix);
-        }
-        const raw = document.createElement("pre");
-        raw.textContent = JSON.stringify(check.details || {}, null, 2);
-        body.appendChild(raw);
-        details.append(summaryEl, body);
-        list.appendChild(details);
+    const groups = { fail: [], warn: [], pass: [], info: [] };
+    report.checks.forEach((item) => {
+      if (item.id === "digital_press") return;
+      if (groups[item.status]) groups[item.status].push(item);
+    });
+
+    [
+      ["fail", "必须先改"],
+      ["warn", "建议确认"],
+      ["pass", "已通过"],
+      ["info", "提示"],
+    ].forEach(([status, label]) => {
+      const items = groups[status];
+      if (!items.length) return;
+      const section = make("section", "plain-section");
+      section.appendChild(make("h3", "", label + "（" + items.length + "项）"));
+      items.forEach((check) => {
+        const item = make("div", "plain-item");
+        item.appendChild(
+          make(
+            "strong",
+            "",
+            check.title + (check.page ? " · 第 " + check.page + " 页" : "")
+          )
+        );
+        item.appendChild(make("p", "", check.message));
+        if (check.fix) item.appendChild(make("p", "fix", "建议：" + check.fix));
+        const raw = document.createElement("details");
+        raw.className = "raw";
+        raw.appendChild(make("summary", "", "查看技术数据"));
+        raw.appendChild(
+          make("pre", "", JSON.stringify(check.details || {}, null, 2))
+        );
+        item.appendChild(raw);
+        section.appendChild(item);
       });
+      list.appendChild(section);
+    });
 
     $("#reportResult").hidden = false;
     $("#imageResult").hidden = true;
