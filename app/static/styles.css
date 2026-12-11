@@ -563,6 +563,83 @@ body {
 
 .download-btn { background: var(--paper-2); color: var(--ink); }
 
+.plugin-center {
+  margin-top: 54px;
+  padding-top: 30px;
+  border-top: 1px solid var(--line-strong);
+}
+
+.plugin-head {
+  display: flex;
+  align-items: flex-end;
+  justify-content: space-between;
+  gap: 24px;
+  margin-bottom: 20px;
+}
+
+.plugin-head h2 { margin: 0; font-size: 26px; letter-spacing: -0.03em; }
+.plugin-lead {
+  max-width: 520px;
+  margin: 0;
+  color: var(--muted);
+  font-size: 12px;
+  line-height: 1.8;
+}
+
+.plugin-grid {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 2px;
+  background: var(--line);
+  border: 1px solid var(--line-strong);
+}
+
+.plugin-card {
+  background: var(--paper-2);
+  padding: 16px;
+  min-width: 0;
+}
+
+.plugin-top {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 10px;
+}
+
+.plugin-name { font-size: 14px; font-weight: 700; }
+.plugin-badge {
+  flex: none;
+  font-family: var(--mono);
+  font-size: 9px;
+  letter-spacing: 0.06em;
+  padding: 3px 5px;
+  border: 1px solid currentColor;
+}
+.plugin-badge.builtin, .plugin-badge.ready { color: var(--pass); }
+.plugin-badge.not-installed { color: var(--muted); }
+.plugin-badge.reference { color: var(--blue); }
+
+.plugin-meta {
+  margin: 8px 0 6px;
+  font-family: var(--mono);
+  font-size: 9px;
+  letter-spacing: 0.04em;
+  color: var(--muted);
+}
+
+.plugin-cap { margin: 0 0 8px; font-size: 12px; line-height: 1.7; }
+.plugin-note { margin: 0 0 10px; font-size: 10px; color: var(--muted); line-height: 1.6; }
+.plugin-link {
+  font-family: var(--mono);
+  font-size: 10px;
+  color: var(--accent-dark);
+  text-decoration: none;
+  overflow-wrap: anywhere;
+}
+.plugin-link:hover { text-decoration: underline; }
+.plugin-loading { grid-column: 1 / -1; margin: 0; padding: 24px; font-family: var(--mono); font-size: 11px; color: var(--muted); }
+
 .notes {
   display: grid;
   grid-template-columns: repeat(3, minmax(0, 1fr));
@@ -603,6 +680,7 @@ body {
 
 @media (max-width: 980px) {
   .workspace { grid-template-columns: 1fr; }
+  .plugin-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
   .notes { grid-template-columns: 1fr; }
   .note-card + .note-card { padding-left: 0; border-left: 0; border-top: 1px solid var(--line); }
 }
@@ -612,6 +690,8 @@ body {
   .page-shell { padding: 0 16px 36px; }
   .intro { padding: 48px 0 38px; }
   .panel { padding: 28px 20px 30px; }
+  .plugin-head { flex-direction: column; align-items: flex-start; }
+  .plugin-grid { grid-template-columns: 1fr; }
   .field-grid, .field-grid-3, .field-grid-2 { grid-template-columns: 1fr; }
   .summary-strip { grid-template-columns: 1fr; }
   .count-block { justify-content: space-between; }

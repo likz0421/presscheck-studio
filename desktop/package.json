@@ -1,6 +1,6 @@
 {
   "name": "presscheck-studio-desktop",
-  "version": "0.2.1",
+  "version": "0.3.0",
   "description": "PressCheck Studio Windows portable desktop app",
   "main": "main.js",
   "author": "PressCheck Studio contributors",

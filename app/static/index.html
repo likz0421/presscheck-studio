@@ -139,6 +139,14 @@
 
           <div class="field-grid field-grid-3">
             <label class="field">
+              <span>描摹引擎</span>
+              <select id="engine" name="engine">
+                <option value="vtracer">VTracer（内置）</option>
+                <option value="potrace">Potrace（需安装）</option>
+                <option value="autotrace">AutoTrace（需安装）</option>
+              </select>
+            </label>
+            <label class="field">
               <span>预设</span>
               <select id="preset" name="preset">
                 <option value="color">彩色</option>
@@ -186,6 +194,10 @@
                 <input id="background" name="background" type="color" value="#ffffff" />
               </label>
               <label class="field">
+                <span>二值阈值</span>
+                <input id="threshold" name="threshold" type="number" min="0" max="255" value="128" />
+              </label>
+              <label class="field">
                 <span>路径精度</span>
                 <input id="pathPrecision" name="path_precision" type="number" min="0" max="6" value="2" />
               </label>
@@ -211,6 +223,21 @@
         </div>
       </section>
     </div>
+
+    <section class="plugin-center" aria-labelledby="pluginsTitle">
+      <header class="plugin-head">
+        <div>
+          <p class="panel-index">C / OPEN SOURCE ECOSYSTEM</p>
+          <h2 id="pluginsTitle">印前开源插件中心</h2>
+        </div>
+        <p class="plugin-lead">
+          内置插件开箱即用；外部 CLI 检测到安装后会自动增强检查与转换能力；生态项目作为可追溯参考列出。
+        </p>
+      </header>
+      <div class="plugin-grid" id="pluginGrid">
+        <p class="plugin-loading">正在读取插件状态…</p>
+      </div>
+    </section>
 
     <section class="notes">
       <div class="note-card">

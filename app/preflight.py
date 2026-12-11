@@ -21,7 +21,13 @@ try:
 except ImportError:  # PyMuPDF 1.24 及更早版本只提供 fitz 模块名
     import fitz
 
+try:
+    from fontTools.ttLib import TTFont
+except ImportError:  # fontTools 是可选增强插件
+    TTFont = None
+
 from .config import MM_PER_PT, PT_PER_MM, PreflightProfile, pt_to_mm
+from .plugins.validators import run_available_validators
 from .schemas import (
     CheckResult,
     PageBoxes,
@@ -913,6 +919,96 @@ def _check_total_ink(doc: fitz.Document, profile: PreflightProfile) -> CheckResu
     )
 
 
+def _check_font_details(doc: fitz.Document) -> CheckResult:
+    """用 fontTools 深度解析已嵌入字体（插件能力）。"""
+    if TTFont is None:
+        return _check(
+            "font_details",
+            "字体深度解析",
+            "info",
+            "info",
+            "fontTools 未安装，跳过字体表深度解析。",
+            details={"plugin": "fontTools"},
+        )
+
+    fonts: list[dict[str, Any]] = []
+    issues: list[dict[str, Any]] = []
+    seen: set[int] = set()
+    for page_no, page in enumerate(doc, start=1):
+        for item in page.get_fonts(full=True):
+            xref = int(item[0])
+            if xref in seen:
+                continue
+            seen.add(xref)
+            try:
+                name, ext, font_type, content = doc.extract_font(xref)
+            except Exception:
+                continue
+            if not content or ext.lower() not in {"ttf", "otf", "cff", "pfb"}:
+                continue
+            record: dict[str, Any] = {
+                "page": page_no,
+                "name": name,
+                "type": font_type,
+                "format": ext,
+                "bytes": len(content),
+            }
+            try:
+                font = TTFont(io.BytesIO(content), lazy=True)
+                glyph_order = font.getGlyphOrder()
+                record["glyph_count"] = len(glyph_order)
+                record["has_notdef"] = ".notdef" in glyph_order
+                record["units_per_em"] = (
+                    font["head"].unitsPerEm if "head" in font else None
+                )
+                try:
+                    names = font["name"].names
+                    family = next(
+                        (n.toUnicode() for n in names if n.nameID == 1),
+                        name,
+                    )
+                    record["family"] = family
+                except Exception:
+                    record["family"] = name
+                font.close()
+                if not record["has_notdef"]:
+                    issues.append(
+                        {
+                            "page": page_no,
+                            "font": name,
+                            "reason": "缺少 .notdef 字形",
+                        }
+                    )
+            except Exception as exc:
+                issues.append(
+                    {
+                        "page": page_no,
+                        "font": name,
+                        "reason": f"字体表解析失败：{type(exc).__name__}",
+                    }
+                )
+            fonts.append(record)
+
+    if issues:
+        return _check(
+            "font_details",
+            "字体深度解析",
+            "warn",
+            "warning",
+            f"fontTools 发现 {len(issues)} 个嵌入字体细节问题。",
+            details={"plugin": "fontTools", "fonts": fonts[:20], "issues": issues[:20]},
+            fix="重新嵌入完整字体子集，或改用正规 OpenType/TrueType 字体导出。",
+        )
+    return _check(
+        "font_details",
+        "字体深度解析",
+        "pass",
+        "info",
+        f"fontTools 解析了 {len(fonts)} 个嵌入字体，未发现结构性问题。",
+        details={"plugin": "fontTools", "fonts": fonts[:20]},
+    )
+
+
 def _summary(checks: Iterable[CheckResult]) -> PreflightSummary:
     errors = sum(1 for c in checks if c.severity == "error")
     warnings = sum(1 for c in checks if c.severity == "warning")
@@ -956,6 +1052,7 @@ def run_preflight(data: bytes, filename: str, profile: PreflightProfile) -> Pref
             raise ValueError(f"无法解析 PDF：{exc}") from exc
 
         checks.extend(_check_fonts(doc))
+        checks.append(_check_font_details(doc))
         checks.append(_check_images(doc, profile))
         checks.append(_check_rgb(doc))
         checks.append(_check_annotations(doc))
@@ -964,6 +1061,8 @@ def run_preflight(data: bytes, filename: str, profile: PreflightProfile) -> Pref
         checks.append(_check_font_sizes(doc, profile))
         checks.append(_check_hairlines(doc, profile))
         checks.append(_check_total_ink(doc, profile))
+
+    checks.extend(run_available_validators(data, filename))
 
     return PreflightReport(
         filename=filename,

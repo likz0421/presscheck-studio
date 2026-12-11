@@ -2,7 +2,7 @@
 
 印前制作检查 + 位图转矢量的本地工具。首版把「出血线检查」后面的常用交付前检查一并补齐，并提供一个可参数化的位图转 SVG 引擎。所有处理都在本机完成，文件不会上传到云端。
 
-> 状态：可运行的 MVP。17 项自动化测试通过；API 已用真实 PDF/PNG 样本联调。不是 PDF/X 认证工具，也不能替代印厂 RIP 与打样。
+> 状态：可运行的 MVP。23 项自动化测试通过；API 已用真实 PDF/PNG 样本联调。不是 PDF/X 认证工具，也不能替代印厂 RIP 与打样。
 
 ## 功能
 
@@ -129,47 +129,85 @@ curl -F file=@examples/logo_sample.png \
 
 前端还可把完整检查报告导出为 JSON 文件。
 
-其他接口：`GET /health`、`GET /api/engines`、`GET /docs`。
+可选描摹引擎：在 `/api/vectorize` 与 `/api/vectorize/file` 传 `engine=potrace` 或 `engine=autotrace`（需本机安装对应 CLI），并用 `threshold` 调整二值化阈值。
 
-## 开源项目构成
+文档操作插件：
 
-没有把网上所有相关项目机械堆进仓库，而是按「许可证可分发、能力互补、可维护」做了选型。以下项目是本项目的基础或设计参考：
+```bash
+# 旋转 PDF 指定页
+curl -F file=@examples/bleed_ok.pdf -F angle=90 -F pages=1 \
+     -o rotated.pdf http://127.0.0.1:8000/api/pdf/rotate
 
-| 项目 | 用途 | 许可证 | 集成方式 |
-| --- | --- | --- | --- |
-| [PyMuPDF](https://github.com/pymupdf/PyMuPDF) | 读取字体、图片放置、注释、内容流 | AGPL-3.0 / 商业 | 直接依赖 |
-| [pikepdf](https://github.com/pikepdf/pikepdf) | 读取页面框与 PDF 低层对象 | MPL-2.0 | 直接依赖 |
-| [VTracer](https://github.com/visioncortex/vtracer) | 彩色/黑白位图转 SVG | MIT OR Apache-2.0 | 默认矢量化引擎 |
-| [Pillow](https://python-pillow.org/) | 图片解码、透明背景合成、缩放 | HPND | 直接依赖 |
-| [FastAPI](https://github.com/fastapi/fastapi) / [Uvicorn](https://github.com/encode/uvicorn) | API 与本地服务 | MIT / BSD | 直接依赖 |
-| [ReportLab](https://bitbucket.org/pychart/reportlab) | 生成测试 PDF 样本 | BSD | 开发依赖 |
-| [PDFQA](https://gitlab.com/activ_studio/pdfqa) | 出血、DPI、字体、页面框检查思路参考 | 见原项目 | 设计参考，未捆绑 |
-| [PDFValidator](https://github.com/MattGyverLee/PDFValidator) | 20+ 项印前检查清单参考 | 见原项目 | 设计参考，未捆绑 |
-| [veraPDF](https://www.verapdf.org/) | PDF/A、PDF/UA 标准验证 | GPL-3.0+ / MPL-2.0 | 后续可插拔接入 |
-| [Potrace](http://potrace.sourceforge.net/) | 经典黑白描摹引擎 | GPL | 外部可选 CLI，不随项目分发 |
-| [Inkscape](https://inkscape.org/) / [Scribus](https://www.scribus.net/) | 桌面端描摹与排版工作流参考 | GPL 等 | 工作流参考 |
+# 位图无损封装为 PDF
+curl -F file=@examples/logo_sample.png \
+     -o image.pdf http://127.0.0.1:8000/api/image/to-pdf
 
-本项目自身采用 **AGPL-3.0-or-later**，与 PyMuPDF 的 AGPL 分发要求保持一致。Potrace 作为 GPL 工具未打包进本仓库；如果用户需要，可自行安装后通过外部进程接入。
+# SVG 转 PDF
+curl -F file=@logo.svg -o vector.pdf http://127.0.0.1:8000/api/svg/to-pdf
+```
+
+其他接口：`GET /health`、`GET /api/engines`、`GET /api/plugins`、`GET /docs`。
+
+## GitHub 印前开源生态接入清单
+
+我没有把网上每个仓库都机械塞进仓库，而是用 `GET /api/plugins` 建立了**可发现、可检测、可调用**的插件中心：内置插件直接可用；外部 CLI 安装后自动增强；生态项目列为可追溯参考。
+
+### 内置 Python 插件
+
+| 项目 | 许可证 | 接进来的能力 |
+| --- | --- | --- |
+| [pikepdf](https://github.com/pikepdf/pikepdf) | MPL-2.0 | 页面框、PDF 结构 |
+| [PyMuPDF](https://github.com/pymupdf/PyMuPDF) | AGPL-3.0 / 商业 | 字体、图片、注释、内容流 |
+| [VTracer](https://github.com/visioncortex/vtracer) | MIT OR Apache-2.0 | 彩色/黑白位图转 SVG |
+| [Pillow](https://github.com/python-pillow/Pillow) | HPND | 解码、透明合成、缩放 |
+| [fontTools](https://github.com/fonttools/fonttools) | MIT | 嵌入字体深度解析、.notdef、glyph 数、unitsPerEm |
+| [pypdf](https://github.com/py-pdf/pypdf) | BSD-3-Clause | PDF 页面旋转 |
+| [img2pdf](https://github.com/dorianj/img2pdf) | BSD-3-Clause | 位图无损转 PDF |
+| [svglib](https://github.com/courtney-barnes/svglib) | BSD-3-Clause | SVG 转 PDF |
+| [FastAPI](https://github.com/fastapi/fastapi) / [Uvicorn](https://github.com/encode/uvicorn) | MIT / BSD | API 与本地服务 |
+
+### 外部 CLI 适配器（检测到安装后自动生效）
+
+| 项目 | 许可证 | 自动增强 |
+| --- | --- | --- |
+| [qpdf](https://github.com/qpdf/qpdf) | Apache-2.0 | `qpdf --check` 结构检查并入报告 |
+| [veraPDF](https://github.com/veraPDF/veraPDF-library) | GPL-3.0 / MPL-2.0 | PDF/A、PDF/UA 验证并入报告 |
+| [pdfcpu](https://github.com/pdfcpu/pdfcpu) | Apache-2.0 | `pdfcpu validate` 并入报告 |
+| [Ghostscript](https://github.com/ArtifexSoftware/ghostpdl) | AGPL-3.0 | PDF/X、CMYK 转换后端 |
+| [Potrace](https://github.com/potrace/potrace) | GPL-2.0+ | `engine=potrace` 黑白描摹 |
+| [AutoTrace](https://github.com/autotrace/autotrace) | GPL-2.0+ | `engine=autotrace` 描摹 |
+| [Inkscape](https://github.com/inkscape/inkscape) | GPL-2.0+ | SVG 转 PDF/EPS |
+| [Poppler](https://gitlab.freedesktop.org/poppler/poppler) | GPL-2.0+ | pdfinfo / pdftoppm / pdfimages |
+| [MuPDF](https://github.com/ArtifexSoftware/mupdf) | AGPL-3.0 / 商业 | mutool clean / 渲染 |
+| [Tesseract](https://github.com/tesseract-ocr/tesseract) | Apache-2.0 | OCR 辅助检查 |
+| [ImageMagick](https://github.com/ImageMagick/ImageMagick) | ImageMagick License | 图像转换与色彩处理 |
+
+### 生态参考项目（不随项目分发）
+
+[Mangoprint Prepress PDF](https://github.com/crispin81/Mangoprint-Prepress-PDF)、[prepress-preflight](https://github.com/darshd9941/prepress-preflight)、[pdf-preflight](https://github.com/yob/pdf-preflight)、[cyanpdf](https://github.com/rodlie/cyanpdf)、[Rustybara](https://github.com/Addy-A/rustybara)、[Imprimo Imposition](https://github.com/imprimo-imposition/imprimo)、[MCP Print](https://github.com/kcgdz/mcp-print)、[f-impose](https://github.com/gfrancine/f-impose)、[PrivaSVG](https://github.com/HaidarESBER/privasvg)、[Prepress Adobe Scripts](https://github.com/hanggrian/prepress-adobe-scripts)、[presscheck](https://github.com/mlahr/presscheck)、[Imposify](https://github.com/brad-arnett/imposify)、[pdfImposing](https://github.com/ArthurVardevanyan/pdfImposing)、[PDFQA](https://gitlab.com/activ_studio/pdfqa)、[PDFValidator](https://github.com/MattGyverLee/PDFValidator)。
+
+本项目采用 **AGPL-3.0-or-later**。GPL 工具（Potrace、AutoTrace、Inkscape 等）不随包捆绑，只作为用户自行安装的外部进程接入，避免许可证冲突。
 
 ## 当前检查边界
 
-第二批已经补齐的常见交付前检查：
+第三批已经补齐：
 
-- 出血线与页面框、PDF/X 输出意图
-- 字体嵌入、Type3 字体、小字号
+- 出血线、页面框、PDF/X 输出意图
+- 字体嵌入、Type3、小字号、fontTools 字体表深度解析
 - 图片有效 DPI、RGB 图像/RGB 绘制指令
-- 注释与交互元素、页面尺寸一致性
-- 安全边距、细线宽
-- 专色、叠印、总墨量与黑场
+- 注释、页面尺寸一致性、安全边距、细线宽
+- 专色、叠印、显式 CMYK 总墨量与高黑场
+- qpdf / veraPDF / pdfcpu 外部验证器自动增强
+- PDF 页面旋转、位图转 PDF、SVG 转 PDF
 
-**尚未实现**，建议作为后续路线图：
+**后续路线图**：
 
 - 透明对象、图像蒙版、链接与书签的更细分类
 - 裁切标记自动识别
-- veraPDF 标准验证插件化接入
-- SVG 之外输出 PDF/EPS/DXF（可借 Inkscape / Ghostscript CLI）
+- Ghostscript PDF/X 转换与 Inkscape SVG→EPS 的 UI 按钮
 - 批量队列、HTML 报告、CI 门禁
 - 基于图像像素的精确总墨量统计
+- 把生态参考项目中的修复能力做成可插拔动作
 
 矢量化适合 **Logo、图标、线条稿、扁平插画**；连续色调照片建议保留高分辨率位图。
 
@@ -179,10 +217,12 @@ curl -F file=@examples/logo_sample.png \
 app/
   main.py          FastAPI 入口与静态页面
   preflight.py     PDF 印前检查引擎
-  vectorize.py     VTracer 位图转 SVG 引擎
+  vectorize.py     VTracer/Potrace/AutoTrace 位图转 SVG 引擎
+  operations.py    pypdf/img2pdf/svglib 文档操作插件
+  plugins/         开源插件注册中心与外部 CLI 适配器
   schemas.py       API 响应模型
   config.py        阈值配置
-  static/          单页界面
+  static/          单页界面（含插件中心）
 tests/              pytest 测试与可复现样本夹具
 examples/           演示 PDF/PNG 与生成脚本
 desktop/            Windows 便携桌面版 Electron 外壳与构建脚本

@@ -285,4 +285,63 @@
       }
     })
     .catch(() => {});
+
+  const pluginGrid = $("#pluginGrid");
+  const pluginLabels = {
+    builtin: "已内置",
+    ready: "已就绪",
+    "not-installed": "未安装",
+    reference: "参考",
+  };
+
+  function renderPlugins(plugins) {
+    pluginGrid.replaceChildren();
+    plugins.forEach((plugin) => {
+      const card = document.createElement("article");
+      card.className = "plugin-card";
+
+      const top = document.createElement("div");
+      top.className = "plugin-top";
+      const name = document.createElement("span");
+      name.className = "plugin-name";
+      name.textContent = plugin.name;
+      const badge = document.createElement("span");
+      badge.className = "plugin-badge " + plugin.status;
+      badge.textContent = pluginLabels[plugin.status] || plugin.status;
+      top.append(name, badge);
+
+      const meta = document.createElement("p");
+      meta.className = "plugin-meta";
+      meta.textContent = [
+        plugin.category,
+        plugin.license,
+        plugin.version ? "v" + plugin.version : "",
+      ].filter(Boolean).join(" · ");
+
+      const cap = document.createElement("p");
+      cap.className = "plugin-cap";
+      cap.textContent = plugin.capability;
+
+      const note = document.createElement("p");
+      note.className = "plugin-note";
+      note.textContent = plugin.note || "";
+
+      const link = document.createElement("a");
+      link.className = "plugin-link";
+      link.href = plugin.repo;
+      link.target = "_blank";
+      link.rel = "noopener noreferrer";
+      link.textContent = plugin.repo.replace("https://", "");
+
+      card.append(top, meta, cap, note, link);
+      pluginGrid.appendChild(card);
+    });
+  }
+
+  fetch("/api/plugins")
+    .then((response) => (response.ok ? response.json() : []))
+    .then(renderPlugins)
+    .catch(() => {
+      pluginGrid.textContent = "插件状态读取失败";
+    });
 })();

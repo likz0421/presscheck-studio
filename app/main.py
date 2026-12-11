@@ -11,9 +11,11 @@ from fastapi.responses import FileResponse, Response
 from fastapi.staticfiles import StaticFiles
 
 from . import __version__
+from . import operations
 from .config import PreflightProfile
+from .plugins import list_plugins
 from .preflight import run_preflight
-from .schemas import PreflightReport, VectorizeResponse
+from .schemas import PluginOut, PreflightReport, VectorizeResponse
 from .vectorize import VectorizeOptions, engine_info, vectorize_image
 
 BASE_DIR = Path(__file__).resolve().parent
@@ -37,6 +39,12 @@ async def health() -> dict[str, str]:
 @app.get("/api/engines", tags=["vectorize"])
 async def get_engines() -> dict[str, object]:
     return engine_info()
+
+
+@app.get("/api/plugins", response_model=list[PluginOut], tags=["plugins"])
+async def get_plugins() -> list[PluginOut]:
+    """返回 GitHub 印前开源生态清单与本机可用状态。"""
+    return [PluginOut(**item) for item in list_plugins()]
 
 
 @app.post("/api/preflight", response_model=PreflightReport, tags=["preflight"])
@@ -67,6 +75,7 @@ async def preflight(
 
 
 def _build_vectorize_options(
+    engine: str,
     preset: str,
     mode: str | None,
     filter_speckle: str | None,
@@ -75,9 +84,11 @@ def _build_vectorize_options(
     corner_threshold: str | None,
     path_precision: str | None,
     max_side: str | None,
+    threshold: str | None,
     background: str,
 ) -> VectorizeOptions:
     return VectorizeOptions(
+        engine=engine,
         preset=preset,
         mode=mode or None,
         filter_speckle=_parse_int(filter_speckle, "filter_speckle"),
@@ -86,6 +97,7 @@ def _build_vectorize_options(
         corner_threshold=_parse_int(corner_threshold, "corner_threshold"),
         path_precision=_parse_int(path_precision, "path_precision"),
         max_side=_parse_int(max_side, "max_side", 2400) or 2400,
+        threshold=_parse_int(threshold, "threshold", 128) or 128,
         background=background,
     )
 
@@ -104,6 +116,7 @@ async def _run_vectorize(
 @app.post("/api/vectorize", response_model=VectorizeResponse, tags=["vectorize"])
 async def vectorize(
     file: UploadFile = File(...),
+    engine: str = Form("vtracer"),
     preset: str = Form("color"),
     mode: str | None = Form(None),
     filter_speckle: str | None = Form(None),
@@ -112,9 +125,11 @@ async def vectorize(
     corner_threshold: str | None = Form(None),
     path_precision: str | None = Form(None),
     max_side: str | None = Form("2400"),
+    threshold: str | None = Form("128"),
     background: str = Form("#ffffff"),
 ) -> VectorizeResponse:
     options = _build_vectorize_options(
+        engine,
         preset,
         mode,
         filter_speckle,
@@ -123,6 +138,7 @@ async def vectorize(
         corner_threshold,
         path_precision,
         max_side,
+        threshold,
         background,
     )
     data = await file.read()
@@ -132,6 +148,7 @@ async def vectorize(
 @app.post("/api/vectorize/file", tags=["vectorize"])
 async def vectorize_file(
     file: UploadFile = File(...),
+    engine: str = Form("vtracer"),
     preset: str = Form("color"),
     mode: str | None = Form(None),
     filter_speckle: str | None = Form(None),
@@ -140,9 +157,11 @@ async def vectorize_file(
     corner_threshold: str | None = Form(None),
     path_precision: str | None = Form(None),
     max_side: str | None = Form("2400"),
+    threshold: str | None = Form("128"),
     background: str = Form("#ffffff"),
 ) -> Response:
     options = _build_vectorize_options(
+        engine,
         preset,
         mode,
         filter_speckle,
@@ -151,6 +170,7 @@ async def vectorize_file(
         corner_threshold,
         path_precision,
         max_side,
+        threshold,
         background,
     )
     data = await file.read()
@@ -159,6 +179,73 @@ async def vectorize_file(
     return Response(
         content=result.svg,
         media_type="image/svg+xml; charset=utf-8",
+        headers={"Content-Disposition": f'attachment; filename="{quote(name)}"'},
+    )
+
+
+@app.post("/api/pdf/rotate", tags=["operations"])
+async def rotate_pdf(
+    file: UploadFile = File(...),
+    pages: str | None = Form(None),
+    angle: str = Form("90"),
+) -> Response:
+    page_set: set[int] | None = None
+    if pages and pages.strip():
+        try:
+            page_set = {int(part.strip()) for part in pages.split(",") if part.strip()}
+        except ValueError as exc:
+            raise HTTPException(status_code=422, detail="pages 必须是逗号分隔的页码") from exc
+    try:
+        rotation = int(angle)
+    except ValueError as exc:
+        raise HTTPException(status_code=422, detail="angle 必须是整数") from exc
+    data = await file.read()
+    try:
+        output = await run_in_threadpool(
+            operations.rotate_pdf, data, page_set, rotation
+        )
+    except ValueError as exc:
+        raise HTTPException(status_code=422, detail=str(exc)) from exc
+    name = (file.filename or "document").rsplit(".", 1)[0] + "_rotated.pdf"
+    return Response(
+        content=output,
+        media_type="application/pdf",
+        headers={"Content-Disposition": f'attachment; filename="{quote(name)}"'},
+    )
+
+
+@app.post("/api/image/to-pdf", tags=["operations"])
+async def image_to_pdf(file: UploadFile = File(...)) -> Response:
+    data = await file.read()
+    try:
+        output = await run_in_threadpool(
+            operations.image_to_pdf, data, file.filename or "image"
+        )
+    except ValueError as exc:
+        raise HTTPException(status_code=422, detail=str(exc)) from exc
+    name = (file.filename or "image").rsplit(".", 1)[0] + ".pdf"
+    return Response(
+        content=output,
+        media_type="application/pdf",
+        headers={"Content-Disposition": f'attachment; filename="{quote(name)}"'},
+    )
+
+
+@app.post("/api/svg/to-pdf", tags=["operations"])
+async def svg_to_pdf(file: UploadFile = File(...)) -> Response:
+    data = await file.read()
+    try:
+        svg = data.decode("utf-8")
+    except UnicodeDecodeError as exc:
+        raise HTTPException(status_code=422, detail="SVG 必须是 UTF-8 文本") from exc
+    try:
+        output = await run_in_threadpool(operations.svg_to_pdf, svg)
+    except ValueError as exc:
+        raise HTTPException(status_code=422, detail=str(exc)) from exc
+    name = (file.filename or "vector").rsplit(".", 1)[0] + ".pdf"
+    return Response(
+        content=output,
+        media_type="application/pdf",
         headers={"Content-Disposition": f'attachment; filename="{quote(name)}"'},
     )
 

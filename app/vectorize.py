@@ -11,21 +11,29 @@ from __future__ import annotations
 
 import io
 import re
+import shutil
+import subprocess
+import tempfile
 import time
 from dataclasses import dataclass, field
+from pathlib import Path
 
 import vtracer
 from PIL import Image
+
+from .plugins.registry import run_cli
 
 from .schemas import VectorizeOptionsOut, VectorizeResponse
 
 _PRESETS = {"color", "bw", "poster", "photo"}
 _MODES = {"pixel", "polygon", "spline"}
+_ENGINES = {"vtracer", "potrace", "autotrace"}
 _HEX_COLOR = re.compile(r"^#[0-9a-fA-F]{6}$")
 
 
 @dataclass
 class VectorizeOptions:
+    engine: str = "vtracer"
     preset: str = "color"
     mode: str | None = None
     filter_speckle: int | None = None
@@ -34,12 +42,15 @@ class VectorizeOptions:
     corner_threshold: int | None = None
     path_precision: int | None = None
     max_side: int = 2400
+    threshold: int = 128
     background: str = "#ffffff"
     allowed_formats: tuple[str, ...] = field(
         default=("PNG", "JPEG", "WEBP", "BMP", "TIFF", "GIF")
     )
 
     def validate(self) -> None:
+        if self.engine not in _ENGINES:
+            raise ValueError(f"engine 必须是 {sorted(_ENGINES)} 之一")
         if self.preset not in _PRESETS:
             raise ValueError(f"preset 必须是 {sorted(_PRESETS)} 之一")
         if self.mode is not None and self.mode not in _MODES:
@@ -54,6 +65,7 @@ class VectorizeOptions:
             "layer_difference": (0, 255),
             "corner_threshold": (0, 180),
             "path_precision": (0, 6),
+            "threshold": (0, 255),
         }
         for name, (low, high) in ranges.items():
             value = getattr(self, name)
@@ -84,7 +96,50 @@ def _build_config(options: VectorizeOptions) -> vtracer.Config:
     for key, value in overrides.items():
         if value is not None:
             setattr(config, key, value)
+    if options.preset == "bw":
+        config.binary_threshold = options.threshold
     return config
+
+
+def _trace_with_cli(image: Image.Image, options: VectorizeOptions) -> str:
+    """调用外部开源描摹引擎；仅黑白，结果仍为标准 SVG。"""
+    with tempfile.TemporaryDirectory(prefix="presscheck-trace-") as tmp:
+        tmp_dir = Path(tmp)
+        svg_path = tmp_dir / "output.svg"
+        if options.engine == "potrace":
+            source = tmp_dir / "input.bmp"
+            bw = image.convert("L").point(
+                lambda value: 255 if value >= options.threshold else 0,
+                mode="1",
+            )
+            bw.save(source, format="BMP")
+            result = run_cli(
+                "potrace",
+                [str(source), "--svg", "-o", str(svg_path), "-a", "1.0"],
+                timeout=90,
+            )
+        else:
+            source = tmp_dir / "input.png"
+            image.save(source, format="PNG")
+            result = run_cli(
+                "autotrace",
+                [
+                    "--output-format",
+                    "svg",
+                    "--output-file",
+                    str(svg_path),
+                    str(source),
+                ],
+                timeout=90,
+            )
+        if result.returncode != 0:
+            detail = (result.stderr or result.stdout or "").strip()[:1000]
+            raise ValueError(
+                f"{options.engine} 执行失败（{result.returncode}）：{detail}"
+            )
+        if not svg_path.exists():
+            raise ValueError(f"{options.engine} 未生成 SVG 文件")
+        return svg_path.read_text(encoding="utf-8", errors="replace")
 
 
 def _hex_to_rgba(value: str) -> tuple[int, int, int, int]:
@@ -128,11 +183,16 @@ def vectorize_image(
         )
 
     width, height = image.size
-    config = _build_config(options)
     try:
-        svg = vtracer.convert_pixels(image.tobytes(), width, height, config)
+        if options.engine == "vtracer":
+            config = _build_config(options)
+            svg = vtracer.convert_pixels(image.tobytes(), width, height, config)
+        else:
+            svg = _trace_with_cli(image, options)
+    except ValueError:
+        raise
     except Exception as exc:
-        raise ValueError(f"VTracer 矢量化失败：{exc}") from exc
+        raise ValueError(f"{options.engine} 矢量化失败：{exc}") from exc
 
     svg_start = svg.find("<svg")
     if svg_start == -1:
@@ -141,7 +201,7 @@ def vectorize_image(
 
     elapsed_ms = int((time.perf_counter() - started) * 1000)
     metadata = VectorizeOptionsOut(
-        engine="vtracer",
+        engine=options.engine,
         preset=options.preset,
         max_side=options.max_side,
         source_width=source_width,
@@ -159,8 +219,9 @@ def engine_info() -> dict[str, object]:
     return {
         "engine": "vtracer",
         "version": getattr(vtracer, "__version__", "unknown"),
+        "engines": sorted(_ENGINES),
         "presets": sorted(_PRESETS),
         "modes": sorted(_MODES),
         "default_max_side": 2400,
-        "note": "彩色与黑白均使用 VTracer；Potrace 可作为外部 CLI 备选，不随项目分发。",
+        "note": "VTracer 为内置默认引擎；Potrace/AutoTrace 需自行安装后通过 engine 参数选择。",
     }

@@ -88,3 +88,18 @@ class VectorizeOptionsOut(BaseModel):
 class VectorizeResponse(BaseModel):
     svg: str
     metadata: VectorizeOptionsOut
+
+
+class PluginOut(BaseModel):
+    id: str
+    name: str
+    repo: str
+    license: str
+    category: str
+    capability: str
+    integration: str
+    kind: str
+    note: str = ""
+    available: bool
+    version: str = ""
+    status: str
