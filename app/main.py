@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import json
 import os
 from pathlib import Path
 from urllib.parse import quote
@@ -12,7 +13,7 @@ from fastapi.responses import FileResponse, Response
 from fastapi.staticfiles import StaticFiles
 
 from . import __version__
-from . import operations
+from . import delivery, operations
 from .config import MAX_UPLOAD_BYTES, PreflightProfile
 from .plugins import get_install_info, install_python_plugin, list_plugins
 from .preflight import run_preflight
@@ -230,6 +231,35 @@ async def vectorize_file(
         content=result.svg,
         media_type="image/svg+xml; charset=utf-8",
         headers={"Content-Disposition": f'attachment; filename="{quote(name)}"'},
+    )
+
+
+@app.post("/api/delivery/image-to-pdf", tags=["delivery"])
+async def image_to_print_pdf(
+    file: UploadFile = File(...),
+    dpi: str = Form("300"),
+    bleed_mm: str = Form("3"),
+    cmyk: str = Form("0"),
+) -> Response:
+    dpi_value = _parse_float(dpi, "dpi", 300.0, 72.0, 1200.0)
+    bleed_value = _parse_float(bleed_mm, "bleed_mm", 3.0, 0.0, 20.0)
+    use_cmyk = _parse_bool(cmyk, "cmyk", False)
+    data = await _read_upload(file)
+    try:
+        output, report = await run_in_threadpool(
+            delivery.image_to_print_pdf, data, dpi_value, bleed_value, use_cmyk
+        )
+    except ValueError as exc:
+        raise HTTPException(status_code=422, detail=str(exc)) from exc
+    name = (file.filename or "印刷文件").rsplit(".", 1)[0] + "_印刷.pdf"
+    header_report = quote(json.dumps(report, ensure_ascii=False))
+    return Response(
+        content=output,
+        media_type="application/pdf",
+        headers={
+            "Content-Disposition": f'attachment; filename="{quote(name)}"',
+            "X-Delivery-Report": header_report,
+        },
     )
 
 

@@ -1041,6 +1041,75 @@ def _check_font_details(doc: fitz.Document) -> CheckResult:
     )
 
 
+def _digital_press_summary(checks: Iterable[CheckResult]) -> CheckResult:
+    """把技术检查翻译成数码印刷交付结论。"""
+    all_checks = list(checks)
+
+    def failed(check_id: str) -> bool:
+        return any(c.id == check_id and c.status == "fail" for c in all_checks)
+
+    def warned(check_id: str) -> bool:
+        return any(c.id == check_id and c.status == "warn" for c in all_checks)
+
+    blockers: list[str] = []
+    cautions: list[str] = []
+    if failed("bleed"):
+        blockers.append("出血不足")
+    if failed("page_boxes"):
+        blockers.append("页面框缺失或层级错误")
+    if failed("fonts") or failed("font_details"):
+        blockers.append("字体未嵌入或字体表异常")
+    if failed("image_dpi"):
+        blockers.append("图片精度低于 300 DPI")
+    if warned("color_mode"):
+        cautions.append("存在 RGB 内容，需确认数码机是否接受")
+    if failed("output_intent"):
+        cautions.append("缺少 PDF/X 输出意图，部分数码机要求补齐")
+    if warned("overprint") or warned("spot_colors") or warned("total_ink"):
+        cautions.append("专色、叠印或总墨量需与印厂确认")
+
+    if blockers:
+        return _check(
+            "digital_press",
+            "数码机交付结论",
+            "fail",
+            "error",
+            "暂不建议直接上机：" + "、".join(blockers) + "。",
+            details={
+                "blockers": blockers,
+                "cautions": cautions,
+                "meaning": "这些项目可能导致裁切露白、字体替换、图片发虚或页面被拒收。",
+            },
+            fix="先按上方错误项修复，再重新导出 PDF 检查。",
+        )
+    if cautions:
+        return _check(
+            "digital_press",
+            "数码机交付结论",
+            "warn",
+            "warning",
+            "基本可交付，但需确认：" + "、".join(cautions) + "。",
+            details={
+                "blockers": blockers,
+                "cautions": cautions,
+                "meaning": "不同数码机对 RGB、PDF/X、专色与叠印的接受程度不同。",
+            },
+            fix="交付前向印厂确认色彩与输出意图要求。",
+        )
+    return _check(
+        "digital_press",
+        "数码机交付结论",
+        "pass",
+        "info",
+        "关键项目均已通过，可按本文件内容交付数码机。",
+        details={
+            "blockers": blockers,
+            "cautions": cautions,
+            "meaning": "仍建议以印厂实际色彩配置与打样为最终依据。",
+        },
+    )
+
+
 def _summary(checks: Iterable[CheckResult]) -> PreflightSummary:
     errors = sum(1 for c in checks if c.severity == "error")
     warnings = sum(1 for c in checks if c.severity == "warning")
@@ -1100,6 +1169,8 @@ def run_preflight(data: bytes, filename: str, profile: PreflightProfile) -> Pref
         checks.append(_check_total_ink(doc, profile))
 
     checks.extend(run_available_validators(data, filename))
+    summary = _summary(checks)
+    checks.append(_digital_press_summary(checks))
 
     return PreflightReport(
         filename=filename,
@@ -1116,7 +1187,7 @@ def run_preflight(data: bytes, filename: str, profile: PreflightProfile) -> Pref
             min_stroke_pt=profile.min_stroke_pt,
             max_total_ink=profile.max_total_ink,
         ),
-        summary=_summary(checks),
+        summary=summary,
         checks=checks,
         page_boxes=page_boxes,
     )

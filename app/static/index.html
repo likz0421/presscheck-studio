@@ -41,23 +41,17 @@
         </label>
 
         <div class="quick-row">
-          <label class="field">
+          <label class="field wide">
             <span>处理任务</span>
             <select id="taskMode">
-              <option value="auto">自动识别（推荐）</option>
-              <option value="preflight">PDF 印前检查</option>
-              <option value="vectorize">位图转矢量</option>
-            </select>
-          </label>
-          <label class="field">
-            <span>输出</span>
-            <select id="outputMode">
-              <option value="auto">跟随任务</option>
-              <option value="svg">矢量图</option>
-              <option value="pdf">PDF 文件</option>
+              <option value="auto">帮我选（推荐）</option>
+              <option value="preflight">检查 PDF</option>
+              <option value="printpdf">图片转印刷 PDF</option>
+              <option value="vectorize">位图转矢量（仅 Logo/线条）</option>
             </select>
           </label>
         </div>
+        <p class="mode-note" id="modeNote">数码印刷交付请优先选择“检查 PDF”或“图片转印刷 PDF”；照片不建议强行转矢量。</p>
 
         <details class="advanced" id="advancedBox">
           <summary>更多设置（通常不用改）</summary>
@@ -68,6 +62,11 @@
             <label class="field"><span>最小字号</span><span class="wrap"><input id="minFontPt" type="number" min="1" max="72" step="0.5" value="6" /><b>点</b></span></label>
             <label class="field"><span>最细线宽</span><span class="wrap"><input id="minStrokePt" type="number" min="0.01" max="10" step="0.01" value="0.25" /><b>点</b></span></label>
             <label class="field"><span>总墨量上限</span><span class="wrap"><input id="maxTotalInk" type="number" min="100" max="400" step="5" value="300" /><b>%</b></span></label>
+          </div>
+          <div class="settings" id="printSettings" hidden>
+            <label class="field"><span>印刷精度</span><span class="wrap"><input id="printDpi" type="number" min="72" max="1200" value="300" /><b>DPI</b></span></label>
+            <label class="field"><span>出血</span><span class="wrap"><input id="printBleed" type="number" min="0" max="20" step="0.5" value="3" /><b>毫米</b></span></label>
+            <label class="field"><span>颜色转换</span><select id="printCmyk"><option value="0">保持原色（RGB）</option><option value="1">转 CMYK（需装转换引擎）</option></select></label>
           </div>
           <div class="settings" id="imageSettings" hidden>
             <label class="field"><span>描摹引擎</span><select id="engine"><option value="vtracer">内置引擎</option><option value="potrace">外部黑白引擎</option><option value="autotrace">外部彩色引擎</option></select></label>
@@ -84,6 +83,11 @@
       <div class="status" id="status" role="status" aria-live="polite">等待文件</div>
 
       <div class="result" id="resultCard" hidden>
+        <div id="deliveryResult" hidden>
+          <div class="pdf-preview"><iframe id="pdfPreview" title="印刷 PDF 预览"></iframe></div>
+          <p class="meta" id="deliveryMeta"></p>
+          <div class="actions"><button class="soft-btn" id="downloadPrintPdfBtn" type="button">下载印刷 PDF</button></div>
+        </div>
         <div id="reportResult" hidden>
           <div class="summary">
             <div class="score"><small>可用性评分</small><strong id="scoreValue">—</strong><span>/100</span></div>

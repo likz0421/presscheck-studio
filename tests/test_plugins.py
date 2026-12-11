@@ -38,3 +38,4 @@ def test_font_detail_check_is_present(good_pdf_bytes):
     report = run_preflight(good_pdf_bytes, "good.pdf", PreflightProfile())
     ids = {check.id for check in report.checks}
     assert "font_details" in ids
+    assert "digital_press" in ids

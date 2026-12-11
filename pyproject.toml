@@ -4,7 +4,7 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "presscheck-studio"
-version = "0.4.0"
+version = "0.5.0"
 description = "印前检查、位图转矢量与开源插件中心：出血线、页面框、字体、图片 DPI、色彩、安全边距、专色、叠印、总墨量检查与文档操作"
 readme = "README.md"
 requires-python = ">=3.10"

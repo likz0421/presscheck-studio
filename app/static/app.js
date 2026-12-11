@@ -10,6 +10,7 @@
   let lastReport = null;
   let currentSvg = "";
   let currentPdfBlob = null;
+  let currentPrintBlob = null;
   let sourceObjectUrl = null;
 
   function formatBytes(bytes) {
@@ -29,7 +30,7 @@
     const name = (file.name || "").toLowerCase();
     const type = (file.type || "").toLowerCase();
     if (name.endsWith(".pdf") || type === "application/pdf") return "preflight";
-    if (type.startsWith("image/")) return "vectorize";
+    if (type.startsWith("image/")) return "printpdf";
     return "preflight";
   }
 
@@ -38,10 +39,18 @@
     return selected === "auto" ? detectMode(currentFile) : selected;
   }
 
+  const modeNotes = {
+    preflight: "检查出血、字体、图片精度、色彩与页面框，并给出数码机交付结论。",
+    printpdf: "按 300 DPI 与出血生成印刷 PDF。照片走这里，不要强行矢量化。",
+    vectorize: "只适合 Logo、图标、线条稿与色块图。照片请改用“图片转印刷 PDF”。",
+  };
+
   function updateSettings() {
     const mode = activeMode();
     $("#pdfSettings").hidden = mode !== "preflight";
+    $("#printSettings").hidden = mode !== "printpdf";
     $("#imageSettings").hidden = mode !== "vectorize";
+    $("#modeNote").textContent = modeNotes[mode] || modeNotes.preflight;
   }
 
   function handleFile(file) {
@@ -55,7 +64,7 @@
     if ($("#taskMode").value === "auto") {
       const mode = detectMode(file);
       $("#fileHint").textContent +=
-        mode === "preflight" ? " · 已识别为 PDF" : " · 已识别为图片";
+        mode === "preflight" ? " · 已识别为 PDF" : " · 已识别为图片，默认生成印刷 PDF";
     }
     updateSettings();
     setStatus("文件已就绪，点击“开始处理”");
@@ -117,6 +126,10 @@
       formData.append("min_font_pt", $("#minFontPt").value);
       formData.append("min_stroke_pt", $("#minStrokePt").value);
       formData.append("max_total_ink", $("#maxTotalInk").value);
+    } else if (mode === "printpdf") {
+      formData.append("dpi", $("#printDpi").value);
+      formData.append("bleed_mm", $("#printBleed").value);
+      formData.append("cmyk", $("#printCmyk").value);
     } else {
       formData.append("engine", $("#engine").value);
       formData.append("preset", $("#preset").value);
@@ -127,20 +140,34 @@
     }
 
     $("#startBtn").disabled = true;
-    setStatus(
-      mode === "preflight" ? "正在检查 PDF…" : "正在增强并矢量化图片…",
-      "loading"
-    );
+    const loadingText = {
+      preflight: "正在检查 PDF…",
+      printpdf: "正在生成印刷 PDF…",
+      vectorize: "正在增强并矢量化图片…",
+    };
+    setStatus(loadingText[mode], "loading");
 
     try {
-      const result = await postForm(
-        mode === "preflight" ? "/api/preflight" : "/api/vectorize",
-        formData
-      );
-      if (mode === "preflight") {
-        renderReport(result);
+      if (mode === "printpdf") {
+        const response = await fetch("/api/delivery/image-to-pdf", {
+          method: "POST",
+          body: formData,
+        });
+        if (!response.ok) {
+          const error = await response.json();
+          throw new Error(error.detail || "生成失败");
+        }
+        await renderDelivery(response);
       } else {
-        await renderImage(result);
+        const result = await postForm(
+          mode === "preflight" ? "/api/preflight" : "/api/vectorize",
+          formData
+        );
+        if (mode === "preflight") {
+          renderReport(result);
+        } else {
+          await renderImage(result);
+        }
       }
       setStatus("处理完成");
     } catch (error) {
@@ -205,6 +232,7 @@
 
     $("#reportResult").hidden = false;
     $("#imageResult").hidden = true;
+    $("#deliveryResult").hidden = true;
     $("#resultCard").hidden = false;
   }
 
@@ -226,15 +254,36 @@
       " · 路径数 " + meta.path_count +
       " · 耗时 " + meta.elapsed_ms + " 毫秒\n" + meta.preprocess_note;
 
-    if ($("#outputMode").value === "pdf") {
-      const svgFile = new File([currentSvg], "vector.svg", { type: "image/svg+xml" });
-      const pdfForm = new FormData();
-      pdfForm.append("file", svgFile);
-      currentPdfBlob = await postForm("/api/svg/to-pdf", pdfForm);
-    }
-
     $("#reportResult").hidden = true;
     $("#imageResult").hidden = false;
+    $("#deliveryResult").hidden = true;
+    $("#resultCard").hidden = false;
+  }
+
+  async function renderDelivery(response) {
+    currentPrintBlob = await response.blob();
+    const raw = response.headers.get("x-delivery-report") || "";
+    let report = {};
+    try {
+      report = JSON.parse(decodeURIComponent(raw));
+    } catch (_) {
+      report = {};
+    }
+    const url = URL.createObjectURL(currentPrintBlob);
+    $("#pdfPreview").src = url;
+    const notes = (report.notes || []).join("\n");
+    $("#deliveryMeta").textContent =
+      "成品尺寸：" +
+      (report.trim_size_mm || []).join(" × ") +
+      " 毫米 · 出血：" +
+      (report.bleed_mm ?? "—") +
+      " 毫米 · 精度：" +
+      (report.dpi ?? "—") +
+      " DPI\n" +
+      notes;
+    $("#reportResult").hidden = true;
+    $("#imageResult").hidden = true;
+    $("#deliveryResult").hidden = false;
     $("#resultCard").hidden = false;
   }
 
@@ -262,6 +311,14 @@
     downloadBlob(
       new Blob([currentSvg], { type: "image/svg+xml" }),
       (currentFile ? currentFile.name.replace(/\.[^.]+$/, "") : "矢量图") + ".svg"
+    );
+  });
+
+  $("#downloadPrintPdfBtn").addEventListener("click", () => {
+    if (!currentPrintBlob) return;
+    downloadBlob(
+      currentPrintBlob,
+      (currentFile ? currentFile.name.replace(/\.[^.]+$/, "") : "印刷文件") + "_印刷.pdf"
     );
   });
 
