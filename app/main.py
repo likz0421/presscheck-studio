@@ -87,6 +87,8 @@ def _build_vectorize_options(
     threshold: str | None,
     background: str,
 ) -> VectorizeOptions:
+    parsed_max_side = _parse_int(max_side, "max_side", 2400)
+    parsed_threshold = _parse_int(threshold, "threshold", 128)
     return VectorizeOptions(
         engine=engine,
         preset=preset,
@@ -96,8 +98,8 @@ def _build_vectorize_options(
         layer_difference=_parse_int(layer_difference, "layer_difference"),
         corner_threshold=_parse_int(corner_threshold, "corner_threshold"),
         path_precision=_parse_int(path_precision, "path_precision"),
-        max_side=_parse_int(max_side, "max_side", 2400) or 2400,
-        threshold=_parse_int(threshold, "threshold", 128) or 128,
+        max_side=parsed_max_side if parsed_max_side is not None else 2400,
+        threshold=parsed_threshold if parsed_threshold is not None else 128,
         background=background,
     )
 

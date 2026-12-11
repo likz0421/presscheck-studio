@@ -30,14 +30,14 @@ REQUIREMENTS = ROOT / "requirements-windows.txt"
 
 
 def ensure_python_runtime() -> None:
-    if (PYTHON_DIR / "python.exe").exists():
-        return
-    PYTHON_DIR.mkdir(parents=True, exist_ok=True)
-    print("downloading embedded Python...")
-    urllib.request.urlretrieve(PYTHON_URL, PYTHON_ZIP)
-    with zipfile.ZipFile(PYTHON_ZIP) as archive:
-        archive.extractall(PYTHON_DIR)
+    if not (PYTHON_DIR / "python.exe").exists():
+        PYTHON_DIR.mkdir(parents=True, exist_ok=True)
+        print("downloading embedded Python...")
+        urllib.request.urlretrieve(PYTHON_URL, PYTHON_ZIP)
+        with zipfile.ZipFile(PYTHON_ZIP) as archive:
+            archive.extractall(PYTHON_DIR)
 
+    # 每次都重写，避免旧包残留错误的路径配置。
     pth = PYTHON_DIR / "python311._pth"
     pth.write_text(
         "python311.zip\n.\nLib\\site-packages\n..\\backend\nimport site\n",
@@ -58,6 +58,8 @@ def copy_backend() -> None:
 
 
 def download_wheels() -> None:
+    if WHEELS_DIR.exists():
+        shutil.rmtree(WHEELS_DIR)
     WHEELS_DIR.mkdir(parents=True, exist_ok=True)
     command = [
         sys.executable,
@@ -84,6 +86,8 @@ def download_wheels() -> None:
 
 def install_wheels() -> None:
     site = PYTHON_DIR / "Lib" / "site-packages"
+    if site.exists():
+        shutil.rmtree(site)
     site.mkdir(parents=True, exist_ok=True)
     for wheel in sorted(WHEELS_DIR.glob("*.whl")):
         with zipfile.ZipFile(wheel) as archive:

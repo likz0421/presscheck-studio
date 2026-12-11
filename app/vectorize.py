@@ -11,8 +11,6 @@ from __future__ import annotations
 
 import io
 import re
-import shutil
-import subprocess
 import tempfile
 import time
 from dataclasses import dataclass, field
@@ -163,7 +161,15 @@ def vectorize_image(
     started = time.perf_counter()
     try:
         with Image.open(io.BytesIO(data)) as opened:
+            source_format = (opened.format or "").upper()
+            if source_format and source_format not in options.allowed_formats:
+                raise ValueError(
+                    f"不支持的图片格式：{source_format}；"
+                    f"支持 {', '.join(options.allowed_formats)}"
+                )
             image = opened.convert("RGBA")
+    except ValueError:
+        raise
     except Exception as exc:
         raise ValueError(f"无法读取图片：{exc}") from exc
 

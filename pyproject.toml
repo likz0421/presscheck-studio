@@ -4,8 +4,8 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "presscheck-studio"
-version = "0.1.0"
-description = "印前检查与位图转矢量工具：出血线、页面框、字体、图片分辨率、色彩空间检查，以及本地 SVG 矢量化"
+version = "0.3.2"
+description = "印前检查、位图转矢量与开源插件中心：出血线、页面框、字体、图片 DPI、色彩、安全边距、专色、叠印、总墨量检查与文档操作"
 readme = "README.md"
 requires-python = ">=3.10"
 license = { text = "AGPL-3.0-or-later" }
@@ -18,6 +18,10 @@ dependencies = [
   "pymupdf>=1.24,<3",
   "pillow>=10,<14",
   "vtracer>=1.0,<2",
+  "fonttools>=4.50,<5",
+  "pypdf>=5,<8",
+  "img2pdf>=0.5,<1",
+  "svglib>=1.5,<3",
 ]
 
 [project.optional-dependencies]

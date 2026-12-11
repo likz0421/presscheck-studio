@@ -26,6 +26,13 @@ def rotate_pdf(data: bytes, pages: set[int] | None, angle: int) -> bytes:
     if angle not in (90, 180, 270):
         raise ValueError("angle 必须是 90、180 或 270")
     reader = PdfReader(io.BytesIO(data))
+    total_pages = len(reader.pages)
+    if pages:
+        invalid = sorted(page for page in pages if page < 1 or page > total_pages)
+        if invalid:
+            raise ValueError(
+                f"页码超出范围：{invalid[:10]}；文档共 {total_pages} 页"
+            )
     writer = PdfWriter()
     for index, page in enumerate(reader.pages, start=1):
         if pages is None or index in pages:

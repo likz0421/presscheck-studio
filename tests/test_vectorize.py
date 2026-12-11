@@ -1,6 +1,9 @@
 from __future__ import annotations
 
+import io
+
 import pytest
+from PIL import Image
 
 from app.vectorize import VectorizeOptions, vectorize_image
 
@@ -32,3 +35,11 @@ def test_invalid_preset_is_rejected(vector_png_bytes):
 def test_invalid_image_bytes():
     with pytest.raises(ValueError, match="图片"):
         vectorize_image(b"not an image", "x.png")
+
+
+def test_unsupported_image_format_is_rejected():
+    image = Image.new("RGB", (32, 32), (255, 255, 255))
+    buffer = io.BytesIO()
+    image.save(buffer, format="ICO")
+    with pytest.raises(ValueError, match="不支持的图片格式"):
+        vectorize_image(buffer.getvalue(), "icon.ico")

@@ -201,6 +201,17 @@ app.whenReady().then(async () => {
       },
     });
 
+    mainWindow.webContents.on(
+      "did-fail-load",
+      (_event, errorCode, errorDescription, validatedURL) => {
+        if (errorCode === -3) return; // ERR_ABORTED
+        log(`page load failed: ${errorCode} ${errorDescription} ${validatedURL}`);
+        dialog.showErrorBox(
+          "PressCheck Studio 页面加载失败",
+          `${errorDescription}\n\n${validatedURL}\n\n日志位置：${logFilePath || "未生成"}`
+        );
+      }
+    );
     mainWindow.loadURL(`http://127.0.0.1:${port}/`);
     mainWindow.on("closed", () => {
       mainWindow = null;

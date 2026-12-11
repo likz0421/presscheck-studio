@@ -225,8 +225,12 @@ def get_plugin(plugin_id: str) -> PluginSpec | None:
 
 
 def _python_version(module: str) -> str:
+    distribution_names = {
+        "PIL": "pillow",
+        "fontTools": "fonttools",
+    }
     try:
-        return metadata.version(module.replace("fontTools", "fonttools"))
+        return metadata.version(distribution_names.get(module, module))
     except Exception:
         return ""
 

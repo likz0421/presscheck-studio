@@ -66,6 +66,25 @@ def test_preflight_api_accepts_new_thresholds(good_pdf_bytes):
     assert payload["profile"]["max_total_ink"] == 280.0
 
 
+def test_rotate_rejects_out_of_range_pages(good_pdf_bytes):
+    response = client.post(
+        "/api/pdf/rotate",
+        files={"file": ("good.pdf", good_pdf_bytes, "application/pdf")},
+        data={"angle": "90", "pages": "1,99"},
+    )
+    assert response.status_code == 422
+    assert "超出范围" in response.json()["detail"]
+
+
+def test_threshold_zero_is_preserved():
+    from app.main import _build_vectorize_options
+
+    options = _build_vectorize_options(
+        "vtracer", "bw", None, None, None, None, None, None, "2400", "0", "#ffffff"
+    )
+    assert options.threshold == 0
+
+
 def test_vectorize_file_api(vector_png_bytes):
     response = client.post(
         "/api/vectorize/file",

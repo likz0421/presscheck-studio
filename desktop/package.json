@@ -1,13 +1,13 @@
 {
   "name": "presscheck-studio-desktop",
-  "version": "0.3.1",
+  "version": "0.3.2",
   "description": "PressCheck Studio Windows portable desktop app",
   "main": "main.js",
   "author": "PressCheck Studio contributors",
   "license": "AGPL-3.0-or-later",
   "scripts": {
     "start": "electron .",
-    "build:win": "electron-builder --win --dir --x64"
+    "build:win": "electron-builder --win --dir --x64 && node copy_docs.js"
   },
   "devDependencies": {
     "electron": "^35.0.0",

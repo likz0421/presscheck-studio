@@ -26,7 +26,7 @@ try:
 except ImportError:  # fontTools 是可选增强插件
     TTFont = None
 
-from .config import MM_PER_PT, PT_PER_MM, PreflightProfile, pt_to_mm
+from .config import MM_PER_PT, PreflightProfile, pt_to_mm
 from .plugins.validators import run_available_validators
 from .schemas import (
     CheckResult,
@@ -36,12 +36,36 @@ from .schemas import (
     PreflightSummary,
 )
 
-_XREF_RE = re.compile(rb"(\d+)\s+\d+\s+R")
 _RGB_OP_RE = re.compile(rb"(?:[+-]?[\d.]+\s+){3}(?:rg|RG)\b")
 _CMYK_OP_RE = re.compile(
     rb"([+-]?[\d.]+)\s+([+-]?[\d.]+)\s+([+-]?[\d.]+)\s+([+-]?[\d.]+)\s+k\b"
 )
 _OVERPRINT_OP_RE = re.compile(rb"(?<![/\w])[Oo](?=\s|$)")
+
+
+def _strip_pdf_strings(stream: bytes) -> bytes:
+    """移除 PDF 内容流里的字面字符串，避免把文本当成绘图运算符。"""
+    output = bytearray()
+    depth = 0
+    escaped = False
+    for byte in stream:
+        if depth == 0:
+            if byte == 0x28:  # '('
+                depth = 1
+                escaped = False
+                continue
+            output.append(byte)
+            continue
+        if escaped:
+            escaped = False
+            continue
+        if byte == 0x5C:  # backslash
+            escaped = True
+        elif byte == 0x28:
+            depth += 1
+        elif byte == 0x29:  # ')'
+            depth -= 1
+    return bytes(output)
 
 
 def _check(
@@ -208,7 +232,7 @@ def _check_geometry(
     issues: list[str] = []
     if trim_missing:
         issues.append("未声明 TrimBox，已用 CropBox 作为成品尺寸参考")
-    if not _contains(bleed, trim, tol) if bleed else False:
+    if bleed is not None and not _contains(bleed, trim, tol):
         issues.append("TrimBox 未被 BleedBox 完全包含")
     if bleed and not _contains(media, bleed, tol):
         issues.append("BleedBox 超出 MediaBox")
@@ -395,8 +419,12 @@ def _check_images(doc: fitz.Document, profile: PreflightProfile) -> CheckResult:
     low: list[dict[str, Any]] = []
     inspected = 0
     for page_no, page in enumerate(doc, start=1):
-        for img in page.get_images(full=True):
-            xref = img[0]
+        images = page.get_images(full=True)
+        soft_masks = {int(img[1]) for img in images if img[1]}
+        for img in images:
+            xref = int(img[0])
+            if xref in soft_masks:
+                continue
             width, height = int(img[2]), int(img[3])
             try:
                 rects = page.get_image_rects(xref)
@@ -449,8 +477,12 @@ def _check_rgb(doc: fitz.Document) -> CheckResult:
     rgb_ops: list[dict[str, Any]] = []
     seen_images: set[int] = set()
     for page_no, page in enumerate(doc, start=1):
-        for img in page.get_images(full=True):
+        images = page.get_images(full=True)
+        soft_masks = {int(img[1]) for img in images if img[1]}
+        for img in images:
             xref = int(img[0])
+            if xref in soft_masks:
+                continue
             if xref in seen_images:
                 continue
             seen_images.add(xref)
@@ -464,7 +496,7 @@ def _check_rgb(doc: fitz.Document) -> CheckResult:
         count = 0
         for xref in contents or []:
             try:
-                stream = doc.xref_stream(xref) or b""
+                stream = _strip_pdf_strings(doc.xref_stream(xref) or b"")
                 count += len(_RGB_OP_RE.findall(stream))
             except Exception:
                 continue
@@ -845,7 +877,7 @@ def _check_overprint(pdf: pikepdf.Pdf, doc: fitz.Document) -> CheckResult:
             contents = []
         for xref in contents:
             try:
-                stream = doc.xref_stream(xref) or b""
+                stream = _strip_pdf_strings(doc.xref_stream(xref) or b"")
             except Exception:
                 continue
             if _OVERPRINT_OP_RE.search(stream):
@@ -875,7 +907,7 @@ def _check_total_ink(doc: fitz.Document, profile: PreflightProfile) -> CheckResu
             contents = []
         for xref in contents:
             try:
-                stream = doc.xref_stream(xref) or b""
+                stream = _strip_pdf_strings(doc.xref_stream(xref) or b"")
             except Exception:
                 continue
             for match in _CMYK_OP_RE.finditer(stream):
@@ -1033,7 +1065,12 @@ def run_preflight(data: bytes, filename: str, profile: PreflightProfile) -> Pref
     checks: list[CheckResult] = []
     page_boxes: list[PageBoxes] = []
 
-    with fitz.open(stream=data, filetype="pdf") as doc:
+    try:
+        doc_context = fitz.open(stream=data, filetype="pdf")
+    except Exception as exc:
+        raise ValueError(f"无法解析 PDF：{exc}") from exc
+
+    with doc_context as doc:
         if doc.needs_pass:
             raise ValueError("PDF 已加密，请先解除密码保护")
         try:
