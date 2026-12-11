@@ -46,11 +46,14 @@ def ensure_python_runtime() -> None:
 
 
 def copy_backend() -> None:
+    """必须保留 app/ 包结构，启动器使用 uvicorn app.main:app。"""
     if BACKEND_DIR.exists():
         shutil.rmtree(BACKEND_DIR)
-    shutil.copytree(REPO_ROOT / "app", BACKEND_DIR)
+    BACKEND_DIR.mkdir(parents=True, exist_ok=True)
+    app_target = BACKEND_DIR / "app"
+    shutil.copytree(REPO_ROOT / "app", app_target)
     shutil.copy2(REPO_ROOT / "requirements.txt", BACKEND_DIR / "requirements.txt")
-    for cache in BACKEND_DIR.rglob("__pycache__"):
+    for cache in app_target.rglob("__pycache__"):
         shutil.rmtree(cache, ignore_errors=True)
 
 

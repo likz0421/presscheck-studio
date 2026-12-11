@@ -32,6 +32,6 @@ npx electron-builder --win --dir --x64
 
 - `main.js`：Electron 启动器，自动启动内置 Python API 并打开应用窗口。
 - `resources/python/`：Windows 嵌入式 Python 3.11 与 site-packages。
-- `resources/backend/`：从仓库 `app/` 复制的后端代码与静态页面。
+- `resources/backend/app/`：从仓库 `app/` 复制的后端代码与静态页面，必须保留 `app/` 包结构，启动器使用 `uvicorn app.main:app`。
 - `build/icon.ico`：应用图标。
 - `使用说明.txt`：随便携包分发的用户说明。
