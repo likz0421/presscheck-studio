@@ -1,18 +1,45 @@
 const { app, BrowserWindow, dialog } = require("electron");
-const { spawn } = require("child_process");
+const { spawn, execFile } = require("child_process");
 const http = require("http");
 const net = require("net");
+const fs = require("fs");
 const path = require("path");
 
 let backendProcess = null;
 let mainWindow = null;
 let backendLog = "";
+let logFilePath = null;
 
 function resourcePath(relativePath) {
   const base = app.isPackaged
     ? process.resourcesPath
     : path.join(__dirname, "resources");
   return path.join(base, relativePath);
+}
+
+function log(message) {
+  const line = `[${new Date().toISOString()}] ${message}\n`;
+  backendLog += line;
+  if (logFilePath) {
+    try {
+      fs.appendFileSync(logFilePath, line, "utf8");
+    } catch (_) {
+      // 日志写入失败不应阻断启动
+    }
+  }
+}
+
+function setupLogFile() {
+  try {
+    const dir = app.getPath("userData");
+    fs.mkdirSync(dir, { recursive: true });
+    logFilePath = path.join(dir, "startup.log");
+    fs.writeFileSync(logFilePath, "PressCheck Studio startup log\n", "utf8");
+    log(`log file: ${logFilePath}`);
+  } catch (error) {
+    logFilePath = null;
+    log(`cannot create log file: ${error.message}`);
+  }
 }
 
 function delay(ms) {
@@ -60,10 +87,61 @@ async function waitForBackend(port) {
   throw new Error("等待本地检查服务启动超时");
 }
 
+function verifyBundledPython(pythonExe, backendDir) {
+  const probe = [
+    "import sys",
+    "print('python', sys.version.split()[0])",
+    "import fastapi, uvicorn, pikepdf, pymupdf, PIL, vtracer",
+    "print('deps-ok')",
+    "import app.main",
+    "print('app-ok')",
+  ].join("; ");
+
+  return new Promise((resolve, reject) => {
+    execFile(
+      pythonExe,
+      ["-c", probe],
+      {
+        cwd: backendDir,
+        env: {
+          ...process.env,
+          PYTHONPATH: backendDir,
+          PYTHONUNBUFFERED: "1",
+        },
+        timeout: 30000,
+        windowsHide: true,
+      },
+      (error, stdout, stderr) => {
+        if (stdout) log(stdout.trimEnd());
+        if (stderr) log(stderr.trimEnd());
+        if (error) {
+          reject(new Error(`内置 Python 自检失败：${error.message}`));
+        } else {
+          resolve();
+        }
+      }
+    );
+  });
+}
+
 async function startBackend() {
   const port = await findFreePort();
   const pythonExe = resourcePath(path.join("python", "python.exe"));
   const backendDir = resourcePath("backend");
+
+  log(`python: ${pythonExe}`);
+  log(`backend: ${backendDir}`);
+  log(`port: ${port}`);
+
+  if (!fs.existsSync(pythonExe)) {
+    throw new Error(`找不到内置 Python：${pythonExe}`);
+  }
+  if (!fs.existsSync(path.join(backendDir, "app", "main.py"))) {
+    throw new Error(`找不到后端代码：${backendDir}`);
+  }
+
+  await verifyBundledPython(pythonExe, backendDir);
+  log("bundled python self-check passed");
 
   backendProcess = spawn(
     pythonExe,
@@ -90,14 +168,11 @@ async function startBackend() {
     }
   );
 
-  backendProcess.stdout.on("data", (chunk) => {
-    backendLog += chunk.toString();
-  });
-  backendProcess.stderr.on("data", (chunk) => {
-    backendLog += chunk.toString();
-  });
+  backendProcess.stdout.on("data", (chunk) => log(chunk.toString().trimEnd()));
+  backendProcess.stderr.on("data", (chunk) => log(chunk.toString().trimEnd()));
 
   await waitForBackend(port);
+  log("backend health check passed");
   return port;
 }
 
@@ -108,6 +183,7 @@ function stopBackend() {
 }
 
 app.whenReady().then(async () => {
+  setupLogFile();
   try {
     const port = await startBackend();
     mainWindow = new BrowserWindow({
@@ -130,10 +206,11 @@ app.whenReady().then(async () => {
       mainWindow = null;
     });
   } catch (error) {
-    const detail = backendLog.trim().slice(-2500) || "无后端日志";
+    log(`FATAL: ${error.stack || error.message}`);
+    const detail = backendLog.trim().slice(-2500) || "无日志";
     dialog.showErrorBox(
       "PressCheck Studio 启动失败",
-      `${error.message}\n\n${detail}`
+      `${error.message}\n\n日志位置：${logFilePath || "未生成"}\n\n${detail}`
     );
     stopBackend();
     app.quit();

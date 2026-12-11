@@ -15,7 +15,11 @@ import re
 from typing import Any, Iterable
 
 import pikepdf
-import pymupdf as fitz
+
+try:
+    import pymupdf as fitz
+except ImportError:  # PyMuPDF 1.24 及更早版本只提供 fitz 模块名
+    import fitz
 
 from .config import MM_PER_PT, PT_PER_MM, PreflightProfile, pt_to_mm
 from .schemas import (

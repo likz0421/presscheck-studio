@@ -17,3 +17,5 @@ PressCheck Studio Windows 便携版
 - 压缩包已完整解压，python 目录与 backend 目录与 exe 同级存在。
 - 系统为 Windows 10/11 x64。
 - 端口被占用时，应用会自动选择空闲端口，一般无需手动设置。
+- 如果启动报错，双击同目录下的 诊断.bat，把显示的 Traceback 截图发给开发者。
+- 应用日志也会写在：%APPDATA%\PressCheck Studio\startup.log
