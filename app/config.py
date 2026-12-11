@@ -18,10 +18,18 @@ class PreflightProfile:
     require_bleedbox: bool = True
     require_output_intent: bool = True
     box_tolerance_pt: float = 0.5
+    safe_margin_mm: float = 3.0
+    min_font_size_pt: float = 6.0
+    min_stroke_pt: float = 0.25
+    max_total_ink: float = 300.0
 
     @property
     def bleed_pt(self) -> float:
         return self.bleed_mm * PT_PER_MM
+
+    @property
+    def safe_margin_pt(self) -> float:
+        return self.safe_margin_mm * PT_PER_MM
 
 
 def pt_to_mm(value: float) -> float:

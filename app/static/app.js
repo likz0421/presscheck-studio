@@ -72,6 +72,8 @@
   const preflightBtn = $("#preflightBtn");
   const preflightStatus = $("#preflightStatus");
   const preflightResult = $("#preflightResult");
+  const exportReportBtn = $("#exportReportBtn");
+  let lastReport = null;
 
   preflightForm.addEventListener("submit", async (event) => {
     event.preventDefault();
@@ -89,6 +91,10 @@
     formData.append("file", file);
     formData.append("bleed_mm", $("#bleedMm").value || "3");
     formData.append("min_dpi", $("#minDpi").value || "300");
+    formData.append("safe_margin_mm", $("#safeMarginMm").value || "3");
+    formData.append("min_font_pt", $("#minFontPt").value || "6");
+    formData.append("min_stroke_pt", $("#minStrokePt").value || "0.25");
+    formData.append("max_total_ink", $("#maxTotalInk").value || "300");
 
     preflightBtn.disabled = true;
     setStatus(preflightStatus, "正在解析 PDF 页面框、字体与图片…", "loading");
@@ -115,6 +121,7 @@
   });
 
   function renderPreflight(report) {
+    lastReport = report;
     const summary = report.summary;
     $("#scoreValue").textContent = String(summary.score);
     $("#errorCount").textContent = String(summary.errors);
@@ -130,7 +137,8 @@
       report.filename +
       " · " + report.pages + " 页 · " + formatBytes(report.size_bytes) +
       " · 出血阈值 " + profile.bleed_mm + "mm" +
-      " · 图片阈值 " + profile.min_image_dpi + "dpi";
+      " · 图片阈值 " + profile.min_image_dpi + "dpi" +
+      " · 安全边距 " + profile.safe_margin_mm + "mm";
 
     const list = $("#checkList");
     list.replaceChildren();
@@ -180,6 +188,21 @@
 
     preflightResult.hidden = false;
   }
+
+  exportReportBtn.addEventListener("click", () => {
+    if (!lastReport) return;
+    const blob = new Blob([JSON.stringify(lastReport, null, 2)], {
+      type: "application/json;charset=utf-8",
+    });
+    const url = URL.createObjectURL(blob);
+    const anchor = document.createElement("a");
+    anchor.href = url;
+    anchor.download = lastReport.filename.replace(/\.[^.]+$/, "") + "_report.json";
+    document.body.appendChild(anchor);
+    anchor.click();
+    anchor.remove();
+    setTimeout(() => URL.revokeObjectURL(url), 1000);
+  });
 
   const vectorForm = $("#vectorForm");
   const vectorBtn = $("#vectorBtn");

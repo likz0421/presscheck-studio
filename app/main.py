@@ -3,10 +3,11 @@
 from __future__ import annotations
 
 from pathlib import Path
+from urllib.parse import quote
 
 from fastapi import FastAPI, File, Form, HTTPException, UploadFile
 from fastapi.concurrency import run_in_threadpool
-from fastapi.responses import FileResponse
+from fastapi.responses import FileResponse, Response
 from fastapi.staticfiles import StaticFiles
 
 from . import __version__
@@ -43,15 +44,59 @@ async def preflight(
     file: UploadFile = File(...),
     bleed_mm: str | None = Form("3"),
     min_dpi: str | None = Form("300"),
+    safe_margin_mm: str | None = Form("3"),
+    min_font_pt: str | None = Form("6"),
+    min_stroke_pt: str | None = Form("0.25"),
+    max_total_ink: str | None = Form("300"),
 ) -> PreflightReport:
-    bleed = _parse_float(bleed_mm, "bleed_mm", 3.0, 0.0, 20.0)
-    dpi = _parse_float(min_dpi, "min_dpi", 300.0, 72.0, 2400.0)
+    profile = PreflightProfile(
+        bleed_mm=_parse_float(bleed_mm, "bleed_mm", 3.0, 0.0, 20.0),
+        min_image_dpi=_parse_float(min_dpi, "min_dpi", 300.0, 72.0, 2400.0),
+        safe_margin_mm=_parse_float(safe_margin_mm, "safe_margin_mm", 3.0, 0.0, 30.0),
+        min_font_size_pt=_parse_float(min_font_pt, "min_font_pt", 6.0, 1.0, 72.0),
+        min_stroke_pt=_parse_float(min_stroke_pt, "min_stroke_pt", 0.25, 0.01, 10.0),
+        max_total_ink=_parse_float(max_total_ink, "max_total_ink", 300.0, 100.0, 400.0),
+    )
     data = await file.read()
-    profile = PreflightProfile(bleed_mm=bleed, min_image_dpi=dpi)
     try:
         return await run_in_threadpool(
             run_preflight, data, file.filename or "upload.pdf", profile
         )
+    except ValueError as exc:
+        raise HTTPException(status_code=422, detail=str(exc)) from exc
+
+
+def _build_vectorize_options(
+    preset: str,
+    mode: str | None,
+    filter_speckle: str | None,
+    color_precision: str | None,
+    layer_difference: str | None,
+    corner_threshold: str | None,
+    path_precision: str | None,
+    max_side: str | None,
+    background: str,
+) -> VectorizeOptions:
+    return VectorizeOptions(
+        preset=preset,
+        mode=mode or None,
+        filter_speckle=_parse_int(filter_speckle, "filter_speckle"),
+        color_precision=_parse_int(color_precision, "color_precision"),
+        layer_difference=_parse_int(layer_difference, "layer_difference"),
+        corner_threshold=_parse_int(corner_threshold, "corner_threshold"),
+        path_precision=_parse_int(path_precision, "path_precision"),
+        max_side=_parse_int(max_side, "max_side", 2400) or 2400,
+        background=background,
+    )
+
+
+async def _run_vectorize(
+    data: bytes,
+    filename: str,
+    options: VectorizeOptions,
+) -> VectorizeResponse:
+    try:
+        return await run_in_threadpool(vectorize_image, data, filename, options)
     except ValueError as exc:
         raise HTTPException(status_code=422, detail=str(exc)) from exc
 
@@ -69,22 +114,53 @@ async def vectorize(
     max_side: str | None = Form("2400"),
     background: str = Form("#ffffff"),
 ) -> VectorizeResponse:
-    options = VectorizeOptions(
-        preset=preset,
-        mode=mode or None,
-        filter_speckle=_parse_int(filter_speckle, "filter_speckle"),
-        color_precision=_parse_int(color_precision, "color_precision"),
-        layer_difference=_parse_int(layer_difference, "layer_difference"),
-        corner_threshold=_parse_int(corner_threshold, "corner_threshold"),
-        path_precision=_parse_int(path_precision, "path_precision"),
-        max_side=_parse_int(max_side, "max_side", 2400) or 2400,
-        background=background,
+    options = _build_vectorize_options(
+        preset,
+        mode,
+        filter_speckle,
+        color_precision,
+        layer_difference,
+        corner_threshold,
+        path_precision,
+        max_side,
+        background,
     )
     data = await file.read()
-    try:
-        return await run_in_threadpool(vectorize_image, data, file.filename or "image", options)
-    except ValueError as exc:
-        raise HTTPException(status_code=422, detail=str(exc)) from exc
+    return await _run_vectorize(data, file.filename or "image", options)
+
+
+@app.post("/api/vectorize/file", tags=["vectorize"])
+async def vectorize_file(
+    file: UploadFile = File(...),
+    preset: str = Form("color"),
+    mode: str | None = Form(None),
+    filter_speckle: str | None = Form(None),
+    color_precision: str | None = Form(None),
+    layer_difference: str | None = Form(None),
+    corner_threshold: str | None = Form(None),
+    path_precision: str | None = Form(None),
+    max_side: str | None = Form("2400"),
+    background: str = Form("#ffffff"),
+) -> Response:
+    options = _build_vectorize_options(
+        preset,
+        mode,
+        filter_speckle,
+        color_precision,
+        layer_difference,
+        corner_threshold,
+        path_precision,
+        max_side,
+        background,
+    )
+    data = await file.read()
+    result = await _run_vectorize(data, file.filename or "image", options)
+    name = (file.filename or "vector").rsplit(".", 1)[0] + ".svg"
+    return Response(
+        content=result.svg,
+        media_type="image/svg+xml; charset=utf-8",
+        headers={"Content-Disposition": f'attachment; filename="{quote(name)}"'},
+    )
 
 
 @app.get("/", include_in_schema=False)

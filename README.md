@@ -2,7 +2,7 @@
 
 印前制作检查 + 位图转矢量的本地工具。首版把「出血线检查」后面的常用交付前检查一并补齐，并提供一个可参数化的位图转 SVG 引擎。所有处理都在本机完成，文件不会上传到云端。
 
-> 状态：可运行的 MVP。13 项自动化测试通过；API 已用真实 PDF/PNG 样本联调。不是 PDF/X 认证工具，也不能替代印厂 RIP 与打样。
+> 状态：可运行的 MVP。17 项自动化测试通过；API 已用真实 PDF/PNG 样本联调。不是 PDF/X 认证工具，也不能替代印厂 RIP 与打样。
 
 ## 功能
 
@@ -18,8 +18,16 @@
 | 色彩模式 | 标记 RGB 图像与 RGB 绘制指令 | 警告 |
 | 注释与交互元素 | 检查链接、批注、表单等残留 | 警告 |
 | 页面尺寸一致性 | 比较多页 PDF 的 `MediaBox` 尺寸 | 警告 |
+| 安全边距 | 检查文字、小图形是否侵入裁切线内的安全区 | 3mm |
+| 小字号 | 检查文本字号下限 | ≥ 6pt |
+| 细线宽 | 检查矢量线宽下限 | ≥ 0.25pt |
+| 专色 | 检测 `Separation` / `DeviceN` 色彩空间 | 警告 |
+| 叠印 | 检测 `/Overprint true` 与内容流叠印指令 | 警告 |
+| 总墨量与黑场 | 解析显式 CMYK 填色，检查总墨量上限与高黑场 | ≤ 300% |
 
-报告示例字段：`summary.passed / score / errors / warnings`，每项检查含 `id/title/status/severity/page/message/details/fix`。
+> 总墨量与黑场检查只解析内容流中的显式 CMYK 绘制指令，不统计图像像素，属于启发式提示。
+
+报告示例字段：`summary.passed / score / errors / warnings / infos`，每项检查含 `id/title/status/severity/page/message/details/fix`。
 
 ### B. 位图转矢量（SVG）
 
@@ -28,6 +36,7 @@
 - 可调：曲线模式、杂点过滤、颜色精度、层合并阈值、拐角阈值、路径精度、透明底色、最大边长。
 - 自动把透明像素合成到指定底色，避免透明区域被误判为黑色。
 - 输出标准 SVG，可在 Illustrator、Inkscape、浏览器中打开和二次编辑。
+- 同时提供 JSON 响应与 `/api/vectorize/file` 文件下载接口。
 
 > 适合 Logo、图标、线条稿、扁平插画；连续色调照片建议保留高分辨率位图，不建议强行矢量化。
 
@@ -65,6 +74,10 @@ pytest -q
 curl -F file=@examples/problem.pdf \
      -F bleed_mm=3 \
      -F min_dpi=300 \
+     -F safe_margin_mm=3 \
+     -F min_font_pt=6 \
+     -F min_stroke_pt=0.25 \
+     -F max_total_ink=300 \
      http://127.0.0.1:8000/api/preflight
 ```
 
@@ -95,6 +108,17 @@ curl -F file=@examples/logo_sample.png \
 
 返回 `svg` 字符串与 `metadata`（引擎、预设、源图/描摹尺寸、路径数、耗时）。前端用 Blob 直接预览与下载。
 
+直接下载 SVG 文件：
+
+```bash
+curl -F file=@examples/logo_sample.png \
+     -F preset=bw \
+     -o logo.svg \
+     http://127.0.0.1:8000/api/vectorize/file
+```
+
+前端还可把完整检查报告导出为 JSON 文件。
+
 其他接口：`GET /health`、`GET /api/engines`、`GET /docs`。
 
 ## 开源项目构成
@@ -119,24 +143,23 @@ curl -F file=@examples/logo_sample.png \
 
 ## 当前检查边界
 
-首版已经补齐的常见交付前检查：
+第二批已经补齐的常见交付前检查：
 
-- 出血线与页面框
-- 字体嵌入与 Type3 字体
-- 图片有效 DPI
-- RGB 图像/RGB 绘制指令
-- 注释与交互元素
-- 页面尺寸一致性
-- PDF/X 输出意图
+- 出血线与页面框、PDF/X 输出意图
+- 字体嵌入、Type3 字体、小字号
+- 图片有效 DPI、RGB 图像/RGB 绘制指令
+- 注释与交互元素、页面尺寸一致性
+- 安全边距、细线宽
+- 专色、叠印、总墨量与黑场
 
 **尚未实现**，建议作为后续路线图：
 
-- 专色、叠印、总墨量（TAC）、黑场/ Rich Black
-- 裁切标记、安全边距、小字号、细线宽
 - 透明对象、图像蒙版、链接与书签的更细分类
+- 裁切标记自动识别
 - veraPDF 标准验证插件化接入
 - SVG 之外输出 PDF/EPS/DXF（可借 Inkscape / Ghostscript CLI）
-- 批量队列、报告导出为 HTML/JSON 文件、CI 门禁
+- 批量队列、HTML 报告、CI 门禁
+- 基于图像像素的精确总墨量统计
 
 矢量化适合 **Logo、图标、线条稿、扁平插画**；连续色调照片建议保留高分辨率位图。
 
@@ -154,16 +177,17 @@ tests/              pytest 测试与可复现样本夹具
 examples/           演示 PDF/PNG 与生成脚本
 ```
 
-## 发布到 GitHub
+## GitHub 仓库
 
-当前沙箱未登录 GitHub（`gh auth status` 显示未登录），因此没有代为推送。仓库已按可开源结构准备好，执行：
+本项目已发布到 [github.com/likz0421/presscheck-studio](https://github.com/likz0421/presscheck-studio)。
+
+本地克隆：
 
 ```bash
-git init -b main
-git add .
-git commit -m "feat: initial prepress preflight and raster-to-vector MVP"
-git remote add origin https://github.com/<你的用户名>/presscheck-studio.git
-git push -u origin main
+git clone https://github.com/likz0421/presscheck-studio.git
+cd presscheck-studio
+python3 -m venv .venv
+source .venv/bin/activate
+pip install -r requirements.txt
+uvicorn app.main:app --reload
 ```
-
-推送前请把 `<你的用户名>` 替换为实际账号，并按 GitHub 页面提示创建仓库。

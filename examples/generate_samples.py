@@ -7,6 +7,7 @@ from pathlib import Path
 
 import pikepdf
 from PIL import Image, ImageDraw
+from reportlab.lib.colors import CMYKColor
 from reportlab.lib.pagesizes import A4
 from reportlab.lib.utils import ImageReader
 from reportlab.pdfgen import canvas
@@ -56,6 +57,18 @@ def make_problem_pdf(path: Path) -> None:
     c.save()
 
 
+def make_ink_warnings(path: Path) -> None:
+    c = canvas.Canvas(str(path), pagesize=A4)
+    c.setFont("Helvetica", 4)
+    c.drawString(4, 4, "tiny text near trim")
+    c.setLineWidth(0.1)
+    c.line(60, 100, 260, 100)
+    c.setFillColor(CMYKColor(0.9, 0.8, 0.7, 0.8))
+    c.rect(60, 150, 160, 160, fill=1, stroke=0)
+    c.showPage()
+    c.save()
+
+
 def make_logo(path: Path) -> None:
     image = Image.new("RGBA", (420, 420), (0, 0, 0, 0))
     draw = ImageDraw.Draw(image)
@@ -69,6 +82,7 @@ def main() -> None:
     OUT_DIR.mkdir(parents=True, exist_ok=True)
     make_bleed_ok(OUT_DIR / "bleed_ok.pdf")
     make_problem_pdf(OUT_DIR / "problem.pdf")
+    make_ink_warnings(OUT_DIR / "ink_warnings.pdf")
     make_logo(OUT_DIR / "logo_sample.png")
     print("generated:", ", ".join(p.name for p in sorted(OUT_DIR.iterdir())))
 

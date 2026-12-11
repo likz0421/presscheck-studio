@@ -7,6 +7,7 @@ import io
 import pikepdf
 import pytest
 from PIL import Image, ImageDraw
+from reportlab.lib.colors import CMYKColor
 from reportlab.lib.pagesizes import A4
 from reportlab.lib.utils import ImageReader
 from reportlab.pdfgen import canvas
@@ -62,6 +63,22 @@ def bad_pdf_bytes() -> bytes:
     pdf_canvas.drawString(72, A4_H - 90, "No bleed, unembedded font, low DPI image")
     image_reader = _make_rgb_image(40, "#f4efe5", "#e04a2f")
     pdf_canvas.drawImage(image_reader, 72, 400, width=240, height=240)
+    pdf_canvas.showPage()
+    pdf_canvas.save()
+    return buffer.getvalue()
+
+
+@pytest.fixture
+def ink_pdf_bytes() -> bytes:
+    """包含小字号、细线、高总墨量与黑场的 PDF。"""
+    buffer = io.BytesIO()
+    pdf_canvas = canvas.Canvas(buffer, pagesize=A4)
+    pdf_canvas.setFont("Helvetica", 4)
+    pdf_canvas.drawString(4, 4, "tiny text near trim")
+    pdf_canvas.setLineWidth(0.1)
+    pdf_canvas.line(60, 100, 260, 100)
+    pdf_canvas.setFillColor(CMYKColor(0.9, 0.8, 0.7, 0.8))
+    pdf_canvas.rect(60, 150, 160, 160, fill=1, stroke=0)
     pdf_canvas.showPage()
     pdf_canvas.save()
     return buffer.getvalue()

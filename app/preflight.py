@@ -28,6 +28,10 @@ from .schemas import (
 
 _XREF_RE = re.compile(rb"(\d+)\s+\d+\s+R")
 _RGB_OP_RE = re.compile(rb"(?:[+-]?[\d.]+\s+){3}(?:rg|RG)\b")
+_CMYK_OP_RE = re.compile(
+    rb"([+-]?[\d.]+)\s+([+-]?[\d.]+)\s+([+-]?[\d.]+)\s+([+-]?[\d.]+)\s+k\b"
+)
+_OVERPRINT_OP_RE = re.compile(rb"(?<![/\w])[Oo](?=\s|$)")
 
 
 def _check(
@@ -527,6 +531,384 @@ def _check_page_size(doc: fitz.Document) -> CheckResult:
     )
 
 
+def _near_edge(bbox: list[float], trim: list[float], inner: list[float]) -> bool:
+    """判断对象是否落在裁切区内但侵入安全边距。"""
+    intersects_trim = (
+        bbox[2] > trim[0] and bbox[0] < trim[2]
+        and bbox[3] > trim[1] and bbox[1] < trim[3]
+    )
+    if not intersects_trim:
+        return False
+    return (
+        bbox[0] < inner[0]
+        or bbox[1] < inner[1]
+        or bbox[2] > inner[2]
+        or bbox[3] > inner[3]
+    )
+
+
+def _check_safe_margin(
+    doc: fitz.Document,
+    profile: PreflightProfile,
+    page_boxes: list[PageBoxes],
+) -> CheckResult:
+    safe_pt = profile.safe_margin_pt
+    violations: list[dict[str, Any]] = []
+    box_map = {box.page: box for box in page_boxes}
+
+    for page_no, page in enumerate(doc, start=1):
+        box = box_map.get(page_no)
+        if box is None:
+            continue
+        trim = box.trim or box.crop
+        inner = [
+            trim[0] + safe_pt,
+            trim[1] + safe_pt,
+            trim[2] - safe_pt,
+            trim[3] - safe_pt,
+        ]
+        if inner[0] >= inner[2] or inner[1] >= inner[3]:
+            continue
+        trim_area = max(1.0, (trim[2] - trim[0]) * (trim[3] - trim[1]))
+
+        try:
+            text_data = page.get_text("dict")
+        except Exception:
+            text_data = {"blocks": []}
+        for block in text_data.get("blocks", []):
+            for line in block.get("lines", []):
+                for span in line.get("spans", []):
+                    bbox = span.get("bbox")
+                    if bbox and _near_edge(list(bbox), trim, inner):
+                        violations.append(
+                            {
+                                "page": page_no,
+                                "type": "text",
+                                "text": span.get("text", "")[:60],
+                                "bbox": [round(v, 1) for v in bbox],
+                            }
+                        )
+
+        for img in page.get_images(full=True):
+            try:
+                rects = page.get_image_rects(img[0])
+            except Exception:
+                rects = []
+            for rect in rects:
+                if rect.width * rect.height / trim_area >= 0.6:
+                    continue
+                bbox = [rect.x0, rect.y0, rect.x1, rect.y1]
+                if _near_edge(bbox, trim, inner):
+                    violations.append(
+                        {
+                            "page": page_no,
+                            "type": "image",
+                            "bbox": [round(v, 1) for v in bbox],
+                        }
+                    )
+
+        try:
+            drawings = page.get_drawings()
+        except Exception:
+            drawings = []
+        for drawing in drawings:
+            rect = drawing.get("rect")
+            if rect is None:
+                continue
+            bbox = [rect.x0, rect.y0, rect.x1, rect.y1]
+            if (rect.width * rect.height) / trim_area >= 0.6:
+                continue
+            if _near_edge(bbox, trim, inner):
+                violations.append(
+                    {
+                        "page": page_no,
+                        "type": "vector",
+                        "bbox": [round(v, 1) for v in bbox],
+                    }
+                )
+
+    if violations:
+        return _check(
+            "safe_margin",
+            "安全边距",
+            "warn",
+            "warning",
+            f"{len(violations)} 处文字/对象进入裁切线内 {profile.safe_margin_mm:g}mm 安全区。",
+            details={
+                "safe_margin_mm": profile.safe_margin_mm,
+                "violations": violations[:20],
+                "more": max(0, len(violations) - 20),
+            },
+            fix="把正文、页码和关键图形移出安全区；满版背景与出血图形可忽略此项。",
+        )
+    return _check(
+        "safe_margin",
+        "安全边距",
+        "pass",
+        "info",
+        f"未发现内容侵入 {profile.safe_margin_mm:g}mm 安全边距。",
+        details={"safe_margin_mm": profile.safe_margin_mm},
+    )
+
+
+def _check_font_sizes(doc: fitz.Document, profile: PreflightProfile) -> CheckResult:
+    small: list[dict[str, Any]] = []
+    for page_no, page in enumerate(doc, start=1):
+        try:
+            text_data = page.get_text("dict")
+        except Exception:
+            continue
+        for block in text_data.get("blocks", []):
+            for line in block.get("lines", []):
+                for span in line.get("spans", []):
+                    size = float(span.get("size", 0) or 0)
+                    if 0 < size < profile.min_font_size_pt:
+                        small.append(
+                            {
+                                "page": page_no,
+                                "size_pt": round(size, 2),
+                                "text": span.get("text", "")[:40],
+                            }
+                        )
+    if small:
+        return _check(
+            "font_size",
+            "小字号",
+            "warn",
+            "warning",
+            f"发现 {len(small)} 处字号小于 {profile.min_font_size_pt:g}pt。",
+            details={"min_pt": profile.min_font_size_pt, "spans": small[:20]},
+            fix="正文建议不小于 6pt；小字号需确认印刷机与纸张条件下可清晰辨认。",
+        )
+    return _check(
+        "font_size",
+        "小字号",
+        "pass",
+        "info",
+        f"未发现小于 {profile.min_font_size_pt:g}pt 的文字。",
+        details={"min_pt": profile.min_font_size_pt},
+    )
+
+
+def _check_hairlines(doc: fitz.Document, profile: PreflightProfile) -> CheckResult:
+    thin: list[dict[str, Any]] = []
+    for page_no, page in enumerate(doc, start=1):
+        try:
+            drawings = page.get_drawings()
+        except Exception:
+            continue
+        for drawing in drawings:
+            width = drawing.get("width")
+            if width is None:
+                continue
+            try:
+                width = float(width)
+            except Exception:
+                continue
+            if 0 < width < profile.min_stroke_pt:
+                rect = drawing.get("rect")
+                thin.append(
+                    {
+                        "page": page_no,
+                        "width_pt": round(width, 3),
+                        "bbox": (
+                            [round(v, 1) for v in (rect.x0, rect.y0, rect.x1, rect.y1)]
+                            if rect is not None
+                            else None
+                        ),
+                    }
+                )
+    if thin:
+        return _check(
+            "hairline",
+            "细线宽",
+            "warn",
+            "warning",
+            f"发现 {len(thin)} 条细于 {profile.min_stroke_pt:g}pt 的线。",
+            details={"min_pt": profile.min_stroke_pt, "lines": thin[:20]},
+            fix="印刷细线建议不小于 0.25pt；反白细线应适当加粗。",
+        )
+    return _check(
+        "hairline",
+        "细线宽",
+        "pass",
+        "info",
+        f"未发现细于 {profile.min_stroke_pt:g}pt 的线。",
+        details={"min_pt": profile.min_stroke_pt},
+    )
+
+
+def _is_spot_color_space(value: Any) -> bool:
+    try:
+        if isinstance(value, pikepdf.Array) and len(value) > 0:
+            return str(value[0]) in ("/Separation", "/DeviceN")
+    except Exception:
+        pass
+    return False
+
+
+def _scan_spot_resources(
+    resources: Any,
+    page_no: int,
+    found: list[dict[str, Any]],
+    depth: int = 0,
+) -> None:
+    if resources is None or depth > 5:
+        return
+    try:
+        color_spaces = resources.get("/ColorSpace")
+        if color_spaces is not None:
+            if _is_spot_color_space(color_spaces):
+                found.append({"page": page_no, "space": "Separation/DeviceN"})
+            elif isinstance(color_spaces, pikepdf.Dictionary):
+                for _name, value in color_spaces.items():
+                    if _is_spot_color_space(value):
+                        found.append(
+                            {"page": page_no, "space": str(value[0])}
+                        )
+        xobjects = resources.get("/XObject")
+        if xobjects is not None:
+            for _name, xobject in xobjects.items():
+                if hasattr(xobject, "get"):
+                    _scan_spot_resources(
+                        xobject.get("/Resources"), page_no, found, depth + 1
+                    )
+    except Exception:
+        pass
+
+
+def _check_spot_colors(pdf: pikepdf.Pdf) -> CheckResult:
+    found: list[dict[str, Any]] = []
+    for page_no, page in enumerate(pdf.pages, start=1):
+        resources = None
+        try:
+            resources = page.obj.get(pikepdf.Name("/Resources"))
+        except Exception:
+            resources = None
+        if resources is None:
+            try:
+                resources = page.resources
+            except Exception:
+                resources = None
+        _scan_spot_resources(resources, page_no, found)
+    if found:
+        return _check(
+            "spot_colors",
+            "专色",
+            "warn",
+            "warning",
+            f"发现 {len(found)} 处 Separation/DeviceN 专色定义，请确认印版与分色设置。",
+            details={"spaces": found[:20]},
+            fix="核对印厂是否支持该专色，并确认是否需要转换为 CMYK 或保留专色版。",
+        )
+    return _check(
+        "spot_colors", "专色", "pass", "info", "未发现 Separation/DeviceN 专色定义。"
+    )
+
+
+def _check_overprint(pdf: pikepdf.Pdf, doc: fitz.Document) -> CheckResult:
+    gs_hits: list[dict[str, Any]] = []
+    for page_no, page in enumerate(pdf.pages, start=1):
+        try:
+            resources = page.obj.get(pikepdf.Name("/Resources")) or page.resources
+        except Exception:
+            resources = None
+        if resources is None:
+            continue
+        try:
+            ext = resources.get(pikepdf.Name("/ExtGState"))
+        except Exception:
+            ext = None
+        if ext is None:
+            continue
+        for name, state in ext.items():
+            try:
+                if bool(state.get(pikepdf.Name("/Overprint"), False)):
+                    gs_hits.append({"page": page_no, "extgstate": str(name)})
+            except Exception:
+                continue
+    op_hits: list[dict[str, Any]] = []
+    for page_no, page in enumerate(doc, start=1):
+        try:
+            contents = page.get_contents() or []
+        except Exception:
+            contents = []
+        for xref in contents:
+            try:
+                stream = doc.xref_stream(xref) or b""
+            except Exception:
+                continue
+            if _OVERPRINT_OP_RE.search(stream):
+                op_hits.append({"page": page_no, "xref": xref})
+                break
+    hits = gs_hits + op_hits
+    if hits:
+        return _check(
+            "overprint",
+            "叠印",
+            "warn",
+            "warning",
+            "检测到叠印设置或叠印指令，需人工确认分色与套印效果。",
+            details={"extgstate": gs_hits[:20], "content_operators": op_hits[:20]},
+            fix="检查文字/线条是否故意叠印；非预期叠印应在排版软件中关闭。",
+        )
+    return _check("overprint", "叠印", "pass", "info", "未检测到叠印设置。")
+
+
+def _check_total_ink(doc: fitz.Document, profile: PreflightProfile) -> CheckResult:
+    high: list[dict[str, Any]] = []
+    rich_black: list[dict[str, Any]] = []
+    for page_no, page in enumerate(doc, start=1):
+        try:
+            contents = page.get_contents() or []
+        except Exception:
+            contents = []
+        for xref in contents:
+            try:
+                stream = doc.xref_stream(xref) or b""
+            except Exception:
+                continue
+            for match in _CMYK_OP_RE.finditer(stream):
+                values = [float(match.group(i)) for i in range(1, 5)]
+                total = sum(values)
+                record = {
+                    "page": page_no,
+                    "cmyk": [round(v, 3) for v in values],
+                    "total_percent": round(total * 100, 1),
+                }
+                if total * 100 > profile.max_total_ink:
+                    high.append(record)
+                if all(v > 0.5 for v in values):
+                    rich_black.append(record)
+    if high or rich_black:
+        return _check(
+            "total_ink",
+            "总墨量与黑场",
+            "warn",
+            "warning",
+            f"检测到 {len(high)} 处总墨量超过 {profile.max_total_ink:g}% 或 "
+            f"{len(rich_black)} 处高黑场，需结合纸张与油墨确认。",
+            details={
+                "max_total_ink_percent": profile.max_total_ink,
+                "high_ink": high[:20],
+                "rich_black": rich_black[:20],
+                "heuristic": "仅解析内容流中的显式 CMYK 绘制指令，不含图像像素统计。",
+            },
+            fix="按印厂总墨量上限调整深色区域；大面积黑底建议使用合适黑场配方而非四色满版。",
+        )
+    return _check(
+        "total_ink",
+        "总墨量与黑场",
+        "pass",
+        "info",
+        f"未发现超过 {profile.max_total_ink:g}% 的显式 CMYK 填色。",
+        details={
+            "max_total_ink_percent": profile.max_total_ink,
+            "heuristic": "仅解析内容流中的显式 CMYK 绘制指令，不含图像像素统计。",
+        },
+    )
+
+
 def _summary(checks: Iterable[CheckResult]) -> PreflightSummary:
     errors = sum(1 for c in checks if c.severity == "error")
     warnings = sum(1 for c in checks if c.severity == "warning")
@@ -551,27 +933,33 @@ def run_preflight(data: bytes, filename: str, profile: PreflightProfile) -> Pref
     checks: list[CheckResult] = []
     page_boxes: list[PageBoxes] = []
 
-    try:
-        with pikepdf.open(io.BytesIO(data)) as pdf:
-            if pdf.is_encrypted:
-                raise ValueError("PDF 已加密，请先解除密码保护")
-            for page_no, page in enumerate(pdf.pages, start=1):
-                boxes = _page_boxes(page, page_no)
-                page_boxes.append(boxes)
-                checks.extend(_check_geometry(boxes, profile))
-            checks.append(_check_output_intent(pdf, profile))
-            page_count = len(pdf.pages)
-    except pikepdf.PdfError as exc:
-        raise ValueError(f"无法解析 PDF：{exc}") from exc
-
     with fitz.open(stream=data, filetype="pdf") as doc:
         if doc.needs_pass:
             raise ValueError("PDF 已加密，请先解除密码保护")
+        try:
+            with pikepdf.open(io.BytesIO(data)) as pdf:
+                if pdf.is_encrypted:
+                    raise ValueError("PDF 已加密，请先解除密码保护")
+                for page_no, page in enumerate(pdf.pages, start=1):
+                    boxes = _page_boxes(page, page_no)
+                    page_boxes.append(boxes)
+                    checks.extend(_check_geometry(boxes, profile))
+                checks.append(_check_output_intent(pdf, profile))
+                checks.append(_check_spot_colors(pdf))
+                checks.append(_check_overprint(pdf, doc))
+                page_count = len(pdf.pages)
+        except pikepdf.PdfError as exc:
+            raise ValueError(f"无法解析 PDF：{exc}") from exc
+
         checks.extend(_check_fonts(doc))
         checks.append(_check_images(doc, profile))
         checks.append(_check_rgb(doc))
         checks.append(_check_annotations(doc))
         checks.append(_check_page_size(doc))
+        checks.append(_check_safe_margin(doc, profile, page_boxes))
+        checks.append(_check_font_sizes(doc, profile))
+        checks.append(_check_hairlines(doc, profile))
+        checks.append(_check_total_ink(doc, profile))
 
     return PreflightReport(
         filename=filename,
@@ -583,6 +971,10 @@ def run_preflight(data: bytes, filename: str, profile: PreflightProfile) -> Pref
             require_trimbox=profile.require_trimbox,
             require_bleedbox=profile.require_bleedbox,
             require_output_intent=profile.require_output_intent,
+            safe_margin_mm=profile.safe_margin_mm,
+            min_font_size_pt=profile.min_font_size_pt,
+            min_stroke_pt=profile.min_stroke_pt,
+            max_total_ink=profile.max_total_ink,
         ),
         summary=_summary(checks),
         checks=checks,

@@ -56,6 +56,10 @@ class PreflightProfileOut(BaseModel):
     require_trimbox: bool
     require_bleedbox: bool
     require_output_intent: bool
+    safe_margin_mm: float
+    min_font_size_pt: float
+    min_stroke_pt: float
+    max_total_ink: float
 
 
 class PreflightReport(BaseModel):

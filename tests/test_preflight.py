@@ -46,3 +46,26 @@ def test_rejects_non_pdf():
         assert "PDF" in str(exc)
     else:
         raise AssertionError("non-PDF should raise ValueError")
+
+
+def test_extended_checks_are_present(good_pdf_bytes):
+    report = run_preflight(good_pdf_bytes, "good.pdf", PreflightProfile())
+    ids = {check.id for check in report.checks}
+    assert {
+        "safe_margin",
+        "font_size",
+        "hairline",
+        "total_ink",
+        "spot_colors",
+        "overprint",
+    } <= ids
+
+
+def test_small_text_hairline_and_high_ink_are_reported(ink_pdf_bytes):
+    report = run_preflight(ink_pdf_bytes, "ink.pdf", PreflightProfile())
+    assert _find(report.checks, "font_size").status == "warn"
+    assert _find(report.checks, "hairline").status == "warn"
+    assert _find(report.checks, "total_ink").status == "warn"
+    assert _find(report.checks, "safe_margin").status == "warn"
+    assert report.profile.safe_margin_mm == 3.0
+    assert report.profile.max_total_ink == 300.0

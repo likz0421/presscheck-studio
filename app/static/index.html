@@ -65,6 +65,28 @@
             </label>
           </div>
 
+          <details class="advanced">
+            <summary>高级阈值</summary>
+            <div class="field-grid field-grid-2">
+              <label class="field">
+                <span>安全边距</span>
+                <span class="input-wrap"><input id="safeMarginMm" name="safe_margin_mm" type="number" min="0" max="30" step="0.5" value="3" /><b>mm</b></span>
+              </label>
+              <label class="field">
+                <span>最小字号</span>
+                <span class="input-wrap"><input id="minFontPt" name="min_font_pt" type="number" min="1" max="72" step="0.5" value="6" /><b>pt</b></span>
+              </label>
+              <label class="field">
+                <span>最细线宽</span>
+                <span class="input-wrap"><input id="minStrokePt" name="min_stroke_pt" type="number" min="0.01" max="10" step="0.01" value="0.25" /><b>pt</b></span>
+              </label>
+              <label class="field">
+                <span>总墨量上限</span>
+                <span class="input-wrap"><input id="maxTotalInk" name="max_total_ink" type="number" min="100" max="400" step="5" value="300" /><b>%</b></span>
+              </label>
+            </div>
+          </details>
+
           <button class="primary-btn" id="preflightBtn" type="submit">
             <span class="btn-label">开始检查</span>
             <span class="btn-arrow" aria-hidden="true">→</span>
@@ -90,6 +112,7 @@
             <div class="verdict" id="verdict">—</div>
           </div>
           <div class="report-meta" id="reportMeta"></div>
+          <button class="download-btn" id="exportReportBtn" type="button">导出 JSON 报告 <span aria-hidden="true">↓</span></button>
           <div class="check-list" id="checkList"></div>
         </div>
       </section>
