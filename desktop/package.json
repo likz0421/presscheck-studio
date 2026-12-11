@@ -1,0 +1,50 @@
+{
+  "name": "presscheck-studio-desktop",
+  "version": "0.2.0",
+  "description": "PressCheck Studio Windows portable desktop app",
+  "main": "main.js",
+  "author": "PressCheck Studio contributors",
+  "license": "AGPL-3.0-or-later",
+  "scripts": {
+    "start": "electron .",
+    "build:win": "electron-builder --win --dir --x64"
+  },
+  "devDependencies": {
+    "electron": "^35.0.0",
+    "electron-builder": "^25.1.8"
+  },
+  "build": {
+    "appId": "com.presscheck.studio.desktop",
+    "productName": "PressCheck Studio",
+    "asar": true,
+    "files": [
+      "main.js",
+      "build/**/*"
+    ],
+    "extraResources": [
+      {
+        "from": "resources/python",
+        "to": "python"
+      },
+      {
+        "from": "resources/backend",
+        "to": "backend"
+      }
+    ],
+    "win": {
+      "signAndEditExecutable": false,
+      "target": [
+        {
+          "target": "dir",
+          "arch": [
+            "x64"
+          ]
+        }
+      ],
+      "icon": "build/icon.ico"
+    }
+  },
+  "allowScripts": {
+    "electron@35.7.5": true
+  }
+}

@@ -13,3 +13,12 @@ dist/
 *.log
 uploads/
 workspace/
+
+# Windows desktop build artifacts
+desktop/node_modules/
+desktop/dist/
+desktop/resources/python/
+desktop/resources/wheels/
+desktop/resources/backend/
+desktop/resources/python-embed.zip
+PressCheckStudio_win_x64_portable.zip

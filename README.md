@@ -66,6 +66,16 @@ python examples/generate_samples.py
 pytest -q
 ```
 
+## Windows 桌面版
+
+不想装 Python 或配置环境时，直接下载 [GitHub Releases](https://github.com/likz0421/presscheck-studio/releases) 中的 `PressCheckStudio_win_x64_portable.zip`：
+
+1. 解压到任意目录。
+2. 双击 `PressCheck Studio.exe`。
+3. 应用会自动启动内置服务并打开窗口，全程离线运行。
+
+桌面版源码在 `desktop/`，包含 Electron 外壳、嵌入式 Python 运行时准备脚本与构建配置。
+
 ## API
 
 ### 印前检查
@@ -175,6 +185,7 @@ app/
   static/          单页界面
 tests/              pytest 测试与可复现样本夹具
 examples/           演示 PDF/PNG 与生成脚本
+desktop/            Windows 便携桌面版 Electron 外壳与构建脚本
 ```
 
 ## GitHub 仓库
