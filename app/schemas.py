@@ -75,6 +75,9 @@ class PreflightReport(BaseModel):
 class VectorizeOptionsOut(BaseModel):
     engine: str
     preset: str
+    detected_type: str
+    enhanced: bool
+    preprocess_note: str
     max_side: int
     source_width: int
     source_height: int

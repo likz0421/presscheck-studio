@@ -1,17 +1,20 @@
-PressCheck Studio Windows 便携版
+印前检查台 Windows 便携版
 
-1. 解压本压缩包到任意目录，例如 D:\PressCheckStudio。
+1. 解压本压缩包到任意目录，例如 D:\印前检查台。
 2. 双击运行 PressCheck Studio.exe。
 3. 应用会自动启动内置检查服务并打开操作窗口，无需安装 Python，也无需联网。
-4. 首次运行时，Windows Defender / SmartScreen 可能提示未知发布者。请确认来源后选择“仍要运行”。
-5. 关闭窗口时，内置服务会自动退出；如未退出，可在任务管理器中结束 python.exe 与 PressCheck Studio.exe。
+4. 单个文件最大支持 500MB。界面已全中文，默认自动识别 PDF 检查或图片转矢量。
+5. 如需补充插件，双击 安装插件.bat，选择清华、华为或阿里云镜像即可。
+6. 首次运行时，Windows Defender / SmartScreen 可能提示未知发布者。请确认来源后选择“仍要运行”。
+7. 关闭窗口时，内置服务会自动退出；如未退出，可在任务管理器中结束 python.exe 与 PressCheck Studio.exe。
 
 功能：
-- PDF 印前检查：出血线、页面框、PDF/X 意图、字体、图片 DPI、RGB、安全边距、小字号、细线宽、专色、叠印、总墨量等。
-- 位图转矢量：PNG/JPG/WEBP 等图片转 SVG，可调预设与参数，支持下载 SVG。
+- PDF 印前检查：出血线、页面框、PDF/X 意图、字体、图片精度、RGB、安全边距、小字号、细线宽、专色、叠印、总墨量等。
+- 位图转矢量：自动识别图片类型，低清照片自动放大与锐化，支持彩色、黑白、海报、照片模式。
+- 并排对比：原图与矢量结果同时显示，支持下载矢量图或 PDF。
 - 报告导出：检查结果可导出为 JSON。
-- 插件中心：显示 32 个 GitHub 印前开源项目/插件的可用状态。
-- 文档操作：PDF 页面旋转、位图转 PDF、SVG 转 PDF。
+- 插件中心：显示 32 个开源项目/插件的可用状态，支持国内镜像一键安装。
+- 文档操作：PDF 页面旋转、位图转 PDF、矢量图转 PDF。
 
 所有文件处理都在本机完成，不会上传到任何服务器。
 
@@ -19,5 +22,5 @@ PressCheck Studio Windows 便携版
 - 压缩包已完整解压，python 目录与 backend 目录与 exe 同级存在。
 - 系统为 Windows 10/11 x64。
 - 端口被占用时，应用会自动选择空闲端口，一般无需手动设置。
-- 如果启动报错，双击同目录下的 诊断.bat，把显示的 Traceback 截图发给开发者。
-- 应用日志也会写在：%APPDATA%\PressCheck Studio\startup.log
+- 如果启动报错，双击同目录下的 诊断.bat，把显示的报错截图发给开发者。
+- 应用日志也会写在：%APPDATA%\presscheck-studio-desktop\startup.log

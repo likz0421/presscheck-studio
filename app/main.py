@@ -2,18 +2,19 @@
 
 from __future__ import annotations
 
+import os
 from pathlib import Path
 from urllib.parse import quote
 
-from fastapi import FastAPI, File, Form, HTTPException, UploadFile
+from fastapi import FastAPI, File, Form, HTTPException, Query, UploadFile
 from fastapi.concurrency import run_in_threadpool
 from fastapi.responses import FileResponse, Response
 from fastapi.staticfiles import StaticFiles
 
 from . import __version__
 from . import operations
-from .config import PreflightProfile
-from .plugins import list_plugins
+from .config import MAX_UPLOAD_BYTES, PreflightProfile
+from .plugins import get_install_info, install_python_plugin, list_plugins
 from .preflight import run_preflight
 from .schemas import PluginOut, PreflightReport, VectorizeResponse
 from .vectorize import VectorizeOptions, engine_info, vectorize_image
@@ -31,6 +32,28 @@ app = FastAPI(
 app.mount("/static", StaticFiles(directory=STATIC_DIR), name="static")
 
 
+async def _read_upload(file: UploadFile) -> bytes:
+    """统一上传上限，最大 500MB。"""
+    try:
+        file.file.seek(0, os.SEEK_END)
+        size = file.file.tell()
+        file.file.seek(0)
+    except Exception:
+        size = 0
+    if size > MAX_UPLOAD_BYTES:
+        raise HTTPException(
+            status_code=413,
+            detail="文件超过 500MB 上限，请先拆分或压缩后再处理",
+        )
+    data = await file.read()
+    if len(data) > MAX_UPLOAD_BYTES:
+        raise HTTPException(
+            status_code=413,
+            detail="文件超过 500MB 上限，请先拆分或压缩后再处理",
+        )
+    return data
+
+
 @app.get("/health", tags=["system"])
 async def health() -> dict[str, str]:
     return {"status": "ok", "version": __version__}
@@ -45,6 +68,25 @@ async def get_engines() -> dict[str, object]:
 async def get_plugins() -> list[PluginOut]:
     """返回 GitHub 印前开源生态清单与本机可用状态。"""
     return [PluginOut(**item) for item in list_plugins()]
+
+
+@app.get("/api/plugins/install-info", tags=["plugins"])
+async def plugin_install_info(plugin_id: str = Query(...)) -> dict[str, object]:
+    try:
+        return get_install_info(plugin_id)
+    except ValueError as exc:
+        raise HTTPException(status_code=422, detail=str(exc)) from exc
+
+
+@app.post("/api/plugins/install", tags=["plugins"])
+async def plugin_install(
+    plugin_id: str = Form(...),
+    mirror: str | None = Form(None),
+) -> dict[str, object]:
+    try:
+        return await run_in_threadpool(install_python_plugin, plugin_id, mirror)
+    except ValueError as exc:
+        raise HTTPException(status_code=422, detail=str(exc)) from exc
 
 
 @app.post("/api/preflight", response_model=PreflightReport, tags=["preflight"])
@@ -65,7 +107,7 @@ async def preflight(
         min_stroke_pt=_parse_float(min_stroke_pt, "min_stroke_pt", 0.25, 0.01, 10.0),
         max_total_ink=_parse_float(max_total_ink, "max_total_ink", 300.0, 100.0, 400.0),
     )
-    data = await file.read()
+    data = await _read_upload(file)
     try:
         return await run_in_threadpool(
             run_preflight, data, file.filename or "upload.pdf", profile
@@ -85,6 +127,7 @@ def _build_vectorize_options(
     path_precision: str | None,
     max_side: str | None,
     threshold: str | None,
+    enhance: str | None,
     background: str,
 ) -> VectorizeOptions:
     parsed_max_side = _parse_int(max_side, "max_side", 2400)
@@ -100,6 +143,7 @@ def _build_vectorize_options(
         path_precision=_parse_int(path_precision, "path_precision"),
         max_side=parsed_max_side if parsed_max_side is not None else 2400,
         threshold=parsed_threshold if parsed_threshold is not None else 128,
+        enhance=_parse_bool(enhance, "enhance", True),
         background=background,
     )
 
@@ -119,7 +163,7 @@ async def _run_vectorize(
 async def vectorize(
     file: UploadFile = File(...),
     engine: str = Form("vtracer"),
-    preset: str = Form("color"),
+    preset: str = Form("auto"),
     mode: str | None = Form(None),
     filter_speckle: str | None = Form(None),
     color_precision: str | None = Form(None),
@@ -128,6 +172,7 @@ async def vectorize(
     path_precision: str | None = Form(None),
     max_side: str | None = Form("2400"),
     threshold: str | None = Form("128"),
+    enhance: str | None = Form("1"),
     background: str = Form("#ffffff"),
 ) -> VectorizeResponse:
     options = _build_vectorize_options(
@@ -141,9 +186,10 @@ async def vectorize(
         path_precision,
         max_side,
         threshold,
+        enhance,
         background,
     )
-    data = await file.read()
+    data = await _read_upload(file)
     return await _run_vectorize(data, file.filename or "image", options)
 
 
@@ -151,7 +197,7 @@ async def vectorize(
 async def vectorize_file(
     file: UploadFile = File(...),
     engine: str = Form("vtracer"),
-    preset: str = Form("color"),
+    preset: str = Form("auto"),
     mode: str | None = Form(None),
     filter_speckle: str | None = Form(None),
     color_precision: str | None = Form(None),
@@ -160,6 +206,7 @@ async def vectorize_file(
     path_precision: str | None = Form(None),
     max_side: str | None = Form("2400"),
     threshold: str | None = Form("128"),
+    enhance: str | None = Form("1"),
     background: str = Form("#ffffff"),
 ) -> Response:
     options = _build_vectorize_options(
@@ -173,9 +220,10 @@ async def vectorize_file(
         path_precision,
         max_side,
         threshold,
+        enhance,
         background,
     )
-    data = await file.read()
+    data = await _read_upload(file)
     result = await _run_vectorize(data, file.filename or "image", options)
     name = (file.filename or "vector").rsplit(".", 1)[0] + ".svg"
     return Response(
@@ -201,7 +249,7 @@ async def rotate_pdf(
         rotation = int(angle)
     except ValueError as exc:
         raise HTTPException(status_code=422, detail="angle 必须是整数") from exc
-    data = await file.read()
+    data = await _read_upload(file)
     try:
         output = await run_in_threadpool(
             operations.rotate_pdf, data, page_set, rotation
@@ -218,7 +266,7 @@ async def rotate_pdf(
 
 @app.post("/api/image/to-pdf", tags=["operations"])
 async def image_to_pdf(file: UploadFile = File(...)) -> Response:
-    data = await file.read()
+    data = await _read_upload(file)
     try:
         output = await run_in_threadpool(
             operations.image_to_pdf, data, file.filename or "image"
@@ -235,7 +283,7 @@ async def image_to_pdf(file: UploadFile = File(...)) -> Response:
 
 @app.post("/api/svg/to-pdf", tags=["operations"])
 async def svg_to_pdf(file: UploadFile = File(...)) -> Response:
-    data = await file.read()
+    data = await _read_upload(file)
     try:
         svg = data.decode("utf-8")
     except UnicodeDecodeError as exc:
@@ -255,6 +303,21 @@ async def svg_to_pdf(file: UploadFile = File(...)) -> Response:
 @app.get("/", include_in_schema=False)
 async def index() -> FileResponse:
     return FileResponse(INDEX_FILE)
+
+
+def _parse_bool(
+    value: str | None,
+    name: str,
+    default: bool,
+) -> bool:
+    if value is None or str(value).strip() == "":
+        return default
+    normalized = str(value).strip().lower()
+    if normalized in {"1", "true", "yes", "on", "是", "开"}:
+        return True
+    if normalized in {"0", "false", "no", "off", "否", "关"}:
+        return False
+    raise HTTPException(status_code=422, detail=f"{name} 必须是是或否")
 
 
 def _parse_int(

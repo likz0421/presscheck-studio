@@ -9,11 +9,42 @@
 from __future__ import annotations
 
 import importlib.util
+import os
 import shutil
 import subprocess
+import sys
 from dataclasses import dataclass, asdict
 from importlib import metadata
 from typing import Any, Optional
+
+DEFAULT_PIP_MIRROR = os.environ.get(
+    "PIP_INDEX_URL", "https://pypi.tuna.tsinghua.edu.cn/simple"
+)
+
+PYTHON_DISTRIBUTIONS = {
+    "pikepdf": "pikepdf",
+    "pymupdf": "pymupdf",
+    "vtracer": "vtracer",
+    "pillow": "pillow",
+    "fonttools": "fonttools",
+    "pypdf": "pypdf",
+    "img2pdf": "img2pdf",
+    "svglib": "svglib",
+}
+
+CLI_INSTALL_HINTS = {
+    "qpdf": "winget install qpdf",
+    "verapdf": "winget search veraPDF（或到 veraPDF 官网下载安装包）",
+    "pdfcpu": "winget install pdfcpu",
+    "ghostscript": "winget install ArtifexSoftware.Ghostscript",
+    "potrace": "winget install potrace",
+    "autotrace": "winget search autotrace（或到项目主页下载）",
+    "inkscape": "winget install Inkscape.Inkscape",
+    "poppler": "winget search poppler（或使用 MiKTeX / TeX Live 自带工具）",
+    "mupdf": "winget install MuPDF",
+    "tesseract": "winget install UB-Mannheim.TesseractOCR",
+    "imagemagick": "winget install ImageMagick.ImageMagick",
+}
 
 
 @dataclass(frozen=True)
@@ -294,3 +325,77 @@ def run_cli(plugin_id: str, args: list[str], timeout: int = 60) -> subprocess.Co
         timeout=timeout,
         check=False,
     )
+
+
+def get_install_info(plugin_id: str) -> dict[str, Any]:
+    plugin = get_plugin(plugin_id)
+    if plugin is None:
+        raise ValueError(f"未找到插件：{plugin_id}")
+    if plugin.kind == "python":
+        distribution = PYTHON_DISTRIBUTIONS.get(plugin_id)
+        if not distribution:
+            raise ValueError(f"插件 {plugin.name} 暂不支持一键安装")
+        return {
+            "id": plugin_id,
+            "name": plugin.name,
+            "kind": "python",
+            "installed": plugin_status(plugin)["available"],
+            "package": distribution,
+            "command": (
+                f'"{sys.executable}" -m pip install --index-url '
+                f"{DEFAULT_PIP_MIRROR} {distribution}"
+            ),
+        }
+    if plugin.kind == "cli":
+        return {
+            "id": plugin_id,
+            "name": plugin.name,
+            "kind": "cli",
+            "installed": plugin_status(plugin)["available"],
+            "command": CLI_INSTALL_HINTS.get(
+                plugin_id, f"请到 {plugin.repo} 查看安装说明"
+            ),
+        }
+    raise ValueError(f"插件 {plugin.name} 仅作为参考项目，不提供安装命令")
+
+
+def install_python_plugin(
+    plugin_id: str,
+    mirror: str | None = None,
+) -> dict[str, Any]:
+    """使用国内镜像安装内置 Python 插件，只允许白名单包名。"""
+    info = get_install_info(plugin_id)
+    if info["kind"] != "python":
+        raise ValueError("该插件不是 Python 插件，请使用提示命令自行安装")
+    index_url = (mirror or DEFAULT_PIP_MIRROR).strip()
+    if not index_url.startswith(("https://", "http://")):
+        raise ValueError("镜像地址必须以 http:// 或 https:// 开头")
+    command = [
+        sys.executable,
+        "-m",
+        "pip",
+        "install",
+        "--disable-pip-version-check",
+        "--index-url",
+        index_url,
+        info["package"],
+    ]
+    try:
+        completed = subprocess.run(
+            command,
+            capture_output=True,
+            text=True,
+            timeout=300,
+            check=False,
+        )
+    except Exception as exc:
+        raise ValueError(f"安装失败：{exc}") from exc
+    output = (completed.stdout or "") + "\n" + (completed.stderr or "")
+    return {
+        "id": plugin_id,
+        "name": info["name"],
+        "success": completed.returncode == 0,
+        "returncode": completed.returncode,
+        "mirror": index_url,
+        "output": output[-4000:],
+    }

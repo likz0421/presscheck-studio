@@ -17,13 +17,13 @@ from dataclasses import dataclass, field
 from pathlib import Path
 
 import vtracer
-from PIL import Image
+from PIL import Image, ImageFilter, ImageStat
 
 from .plugins.registry import run_cli
 
 from .schemas import VectorizeOptionsOut, VectorizeResponse
 
-_PRESETS = {"color", "bw", "poster", "photo"}
+_PRESETS = {"auto", "color", "bw", "poster", "photo"}
 _MODES = {"pixel", "polygon", "spline"}
 _ENGINES = {"vtracer", "potrace", "autotrace"}
 _HEX_COLOR = re.compile(r"^#[0-9a-fA-F]{6}$")
@@ -41,6 +41,7 @@ class VectorizeOptions:
     path_precision: int | None = None
     max_side: int = 2400
     threshold: int = 128
+    enhance: bool = True
     background: str = "#ffffff"
     allowed_formats: tuple[str, ...] = field(
         default=("PNG", "JPEG", "WEBP", "BMP", "TIFF", "GIF")
@@ -81,8 +82,11 @@ def _base_config(preset: str) -> vtracer.Config:
     return vtracer.Config()
 
 
-def _build_config(options: VectorizeOptions) -> vtracer.Config:
-    config = _base_config(options.preset)
+def _build_config(
+    options: VectorizeOptions,
+    preset: str | None = None,
+) -> vtracer.Config:
+    config = _base_config(preset or options.preset)
     overrides = {
         "mode": options.mode,
         "filter_speckle": options.filter_speckle,
@@ -147,6 +151,58 @@ def _hex_to_rgba(value: str) -> tuple[int, int, int, int]:
     return (r, g, b, 255)
 
 
+def _analyze_image(image: Image.Image) -> tuple[str, str]:
+    """根据颜色数量与明暗分布自动选择更合适的预设。"""
+    sample = image.copy()
+    sample.thumbnail((160, 160), Image.Resampling.LANCZOS)
+    rgb = sample.convert("RGB")
+    quantized = rgb.quantize(colors=16).convert("RGB")
+    colors = quantized.getcolors(maxcolors=100000) or []
+    total = max(1, rgb.width * rgb.height)
+    dominant_count = sum(1 for count, _color in colors if count / total >= 0.04)
+    stat = ImageStat.Stat(rgb)
+    contrast = sum(stat.stddev) / 3
+    if dominant_count <= 2 and contrast < 35:
+        return "bw", "识别为黑白线条图"
+    if dominant_count <= 8:
+        return "color", "识别为色块图形，使用彩色描摹"
+    if dominant_count <= 12:
+        return "poster", "识别为多色海报图形"
+    if max(image.size) < 900:
+        return "photo", "识别为低清照片，已启用放大与锐化增强"
+    return "photo", "识别为连续色调照片"
+
+
+def _preprocess_image(
+    image: Image.Image,
+    enhance: bool,
+    preset: str,
+) -> tuple[Image.Image, bool, str]:
+    """低清照片先放大、轻度降噪与锐化，避免直接描摹出锯齿。"""
+    if not enhance:
+        return image, False, "未启用低清增强"
+    longest = max(image.size)
+    if longest >= 1600 and preset != "photo":
+        return image, False, "原图尺寸充足，保持原样"
+    scale = min(4.0, max(1.0, 1400.0 / max(longest, 1)))
+    target = (
+        max(1, int(image.width * scale)),
+        max(1, int(image.height * scale)),
+    )
+    result = image.resize(target, Image.Resampling.LANCZOS)
+    if preset == "photo":
+        result = result.filter(ImageFilter.GaussianBlur(0.35))
+        result = result.filter(
+            ImageFilter.UnsharpMask(radius=1.4, percent=130, threshold=3)
+        )
+    return (
+        result,
+        True,
+        f"已放大至 {target[0]}×{target[1]}，并做轻度降噪与锐化；"
+        "矢量路径可无限放大，但原图不存在的细节无法凭空恢复。",
+    )
+
+
 def vectorize_image(
     data: bytes,
     filename: str,
@@ -182,6 +238,15 @@ def vectorize_image(
     background.alpha_composite(image)
     image = background
 
+    if options.preset == "auto":
+        detected_preset, detected_type = _analyze_image(image)
+    else:
+        detected_preset = options.preset
+        detected_type = "按指定类型处理"
+    image, enhanced, preprocess_note = _preprocess_image(
+        image, options.enhance, detected_preset
+    )
+
     if max(image.size) > options.max_side:
         image.thumbnail(
             (options.max_side, options.max_side),
@@ -191,7 +256,7 @@ def vectorize_image(
     width, height = image.size
     try:
         if options.engine == "vtracer":
-            config = _build_config(options)
+            config = _build_config(options, detected_preset)
             svg = vtracer.convert_pixels(image.tobytes(), width, height, config)
         else:
             svg = _trace_with_cli(image, options)
@@ -208,7 +273,10 @@ def vectorize_image(
     elapsed_ms = int((time.perf_counter() - started) * 1000)
     metadata = VectorizeOptionsOut(
         engine=options.engine,
-        preset=options.preset,
+        preset=detected_preset,
+        detected_type=detected_type,
+        enhanced=enhanced,
+        preprocess_note=preprocess_note,
         max_side=options.max_side,
         source_width=source_width,
         source_height=source_height,
@@ -227,6 +295,7 @@ def engine_info() -> dict[str, object]:
         "version": getattr(vtracer, "__version__", "unknown"),
         "engines": sorted(_ENGINES),
         "presets": sorted(_PRESETS),
+        "enhance_default": True,
         "modes": sorted(_MODES),
         "default_max_side": 2400,
         "note": "VTracer 为内置默认引擎；Potrace/AutoTrace 需自行安装后通过 engine 参数选择。",

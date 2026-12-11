@@ -6,6 +6,7 @@ from dataclasses import dataclass
 
 PT_PER_MM = 72.0 / 25.4
 MM_PER_PT = 25.4 / 72.0
+MAX_UPLOAD_BYTES = 500 * 1024 * 1024
 
 
 @dataclass(frozen=True)

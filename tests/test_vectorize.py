@@ -20,6 +20,15 @@ def test_raster_becomes_svg(vector_png_bytes):
     assert result.metadata.traced_width <= 800
 
 
+def test_auto_preset_reports_detected_type(vector_png_bytes):
+    result = vectorize_image(
+        vector_png_bytes, "logo.png", VectorizeOptions(preset="auto")
+    )
+    assert result.metadata.preset == "color"
+    assert result.metadata.detected_type
+    assert isinstance(result.metadata.enhanced, bool)
+
+
 def test_bw_preset_uses_vtracer(vector_png_bytes):
     result = vectorize_image(vector_png_bytes, "line.png", VectorizeOptions(preset="bw"))
     assert result.metadata.engine == "vtracer"

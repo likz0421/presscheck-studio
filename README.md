@@ -2,7 +2,7 @@
 
 印前制作检查 + 位图转矢量的本地工具。首版把「出血线检查」后面的常用交付前检查一并补齐，并提供一个可参数化的位图转 SVG 引擎。所有处理都在本机完成，文件不会上传到云端。
 
-> 状态：可运行的 MVP。26 项自动化测试通过；API 已用真实 PDF/PNG 样本联调。不是 PDF/X 认证工具，也不能替代印厂 RIP 与打样。
+> 状态：可运行的中文版工具。29 项自动化测试通过；支持最大 500MB 文件，插件可用国内镜像一键安装。不是 PDF/X 认证工具，也不能替代印厂 RIP 与打样。
 
 ## 功能
 
@@ -34,11 +34,13 @@
 - 默认引擎 **VTracer**（Rust + Python binding，MIT / Apache-2.0）。
 - 预设：`color`、`bw`、`poster`、`photo`。
 - 可调：曲线模式、杂点过滤、颜色精度、层合并阈值、拐角阈值、路径精度、透明底色、最大边长。
+- 自动识别图片类型：黑白线条、色块图形、连续色调照片。
+- 低清照片增强：自动放大、轻度降噪与锐化后再描摹；界面并排显示原图与结果。
 - 自动把透明像素合成到指定底色，避免透明区域被误判为黑色。
 - 输出标准 SVG，可在 Illustrator、Inkscape、浏览器中打开和二次编辑。
 - 同时提供 JSON 响应与 `/api/vectorize/file` 文件下载接口。
 
-> 适合 Logo、图标、线条稿、扁平插画；连续色调照片建议保留高分辨率位图，不建议强行矢量化。
+> 适合图标、线条稿、扁平插画与海报色块；低清照片可先增强再矢量化，路径能无限放大不失真，但原图不存在的真实细节无法凭空恢复。连续色调照片如需保留全部细节，应使用高分辨率位图嵌入。
 
 ## 快速开始
 
@@ -72,7 +74,8 @@ pytest -q
 
 1. 解压到任意目录。
 2. 双击 `PressCheck Studio.exe`。
-3. 应用会自动启动内置服务并打开窗口，全程离线运行。
+3. 应用会自动启动内置服务并打开窗口，全程离线运行。单文件最大 500MB。
+4. 如需补充插件，双击 `安装插件.bat`，选择清华、华为或阿里云镜像即可。
 
 桌面版源码在 `desktop/`，包含 Electron 外壳、嵌入式 Python 运行时准备脚本与构建配置。
 
@@ -111,12 +114,27 @@ curl -F file=@examples/problem.pdf \
 
 ```bash
 curl -F file=@examples/logo_sample.png \
-     -F preset=color \
+     -F preset=auto \
+     -F enhance=1 \
      -F max_side=1600 \
      http://127.0.0.1:8000/api/vectorize
 ```
 
-返回 `svg` 字符串与 `metadata`（引擎、预设、源图/描摹尺寸、路径数、耗时）。前端用 Blob 直接预览与下载。
+`preset=auto` 会自动识别图片类型；`enhance=1` 会对低清照片先放大、降噪与锐化。返回的 `metadata` 含识别结果、是否增强、处理说明、源图/描摹尺寸、路径数与耗时。
+
+插件一键安装（默认清华镜像）：
+
+```bash
+curl -F plugin_id=fonttools \
+     -F mirror=https://pypi.tuna.tsinghua.edu.cn/simple \
+     http://127.0.0.1:8000/api/plugins/install
+```
+
+命令行工具安装命令查询：
+
+```bash
+curl "http://127.0.0.1:8000/api/plugins/install-info?plugin_id=qpdf"
+```
 
 直接下载 SVG 文件：
 

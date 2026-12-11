@@ -9,7 +9,7 @@ if (!fs.existsSync(outputDir)) {
   process.exit(1);
 }
 
-for (const name of ["使用说明.txt", "诊断.bat"]) {
+for (const name of ["使用说明.txt", "诊断.bat", "安装插件.bat", "install_plugins.py"]) {
   fs.copyFileSync(path.join(sourceDir, name), path.join(outputDir, name));
   console.log(`copied ${name}`);
 }

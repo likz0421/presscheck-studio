@@ -7,6 +7,26 @@ from app.main import app
 client = TestClient(app)
 
 
+def test_plugin_install_info():
+    response = client.get("/api/plugins/install-info?plugin_id=fonttools")
+    assert response.status_code == 200
+    payload = response.json()
+    assert payload["kind"] == "python"
+    assert "pypi.tuna.tsinghua.edu.cn" in payload["command"]
+
+
+def test_upload_limit_is_enforced(monkeypatch, vector_png_bytes):
+    import app.main as main_module
+
+    monkeypatch.setattr(main_module, "MAX_UPLOAD_BYTES", 10)
+    response = client.post(
+        "/api/vectorize",
+        files={"file": ("logo.png", vector_png_bytes, "image/png")},
+    )
+    assert response.status_code == 413
+    assert "500MB" in response.json()["detail"]
+
+
 def test_health():
     response = client.get("/health")
     assert response.status_code == 200
@@ -16,7 +36,7 @@ def test_health():
 def test_index_page():
     response = client.get("/")
     assert response.status_code == 200
-    assert "PressCheck Studio" in response.text
+    assert "印前检查台" in response.text
 
 
 def test_preflight_api(bad_pdf_bytes):
@@ -80,7 +100,7 @@ def test_threshold_zero_is_preserved():
     from app.main import _build_vectorize_options
 
     options = _build_vectorize_options(
-        "vtracer", "bw", None, None, None, None, None, None, "2400", "0", "#ffffff"
+        "vtracer", "bw", None, None, None, None, None, None, "2400", "0", "1", "#ffffff"
     )
     assert options.threshold == 0
 
